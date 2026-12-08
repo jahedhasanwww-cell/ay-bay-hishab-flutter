@@ -16,7 +16,7 @@ class TransactionsScreen extends StatefulWidget {
 
 class _TransactionsScreenState extends State<TransactionsScreen> {
   String _query = '';
-  String _typeFilter = 'all'; // all | expense | income
+  String _typeFilter = 'all';
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +24,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
       animation: widget.store,
       builder: (context, _) {
         final store = widget.store;
-        final filtered = store.expenses.where((e) {
+        final filtered = store.filteredMonthExpenses.where((e) {
           if (_typeFilter == 'expense' && e.type == 'income') return false;
           if (_typeFilter == 'income' && e.type != 'income') return false;
           if (_query.isNotEmpty) {
@@ -52,12 +52,19 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
         return AppBackground(
           themeMode: store.activeTheme,
-          accent: accentColorFor(store.activeColor),
+          accentKey: store.activeColor,
           child: Scaffold(
             backgroundColor: Colors.transparent,
             appBar: AppBar(
               backgroundColor: Colors.transparent,
-              title: const Text('🧾 সব লেনদেন', style: TextStyle(fontWeight: FontWeight.bold)),
+              title: Text('🧾 লেনদেন (${store.formatMonthLabel(store.selectedMonth)})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              actions: [
+                IconButton(
+                  tooltip: 'CSV এক্সপোর্ট',
+                  onPressed: () => store.exportExpensesCsv(),
+                  icon: const Icon(Icons.download_outlined),
+                ),
+              ],
             ),
             floatingActionButton: FloatingActionButton(
               onPressed: () => showAddEntryBottomSheet(context, store),
@@ -123,7 +130,10 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                               children: [
                                 Container(width: 10, height: 10, decoration: BoxDecoration(color: colors[i % colors.length], shape: BoxShape.circle)),
                                 const SizedBox(width: 4),
-                                Text('${e.key}: ${store.formatAmount(e.value)}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                Directionality(
+                                  textDirection: TextDirection.ltr,
+                                  child: Text('${e.key}: ${store.formatAmount(e.value)}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                ),
                               ],
                             );
                           }),
@@ -140,7 +150,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     child: const Center(child: Text('কোনো লেনদেন পাওয়া যায়নি।')),
                   )
                 else
-                  ...filtered.map((entry) => _row(context, store, entry)),
+                  ...filtered.map((entry) => RepaintBoundary(child: _row(context, store, entry))),
               ],
             ),
           ),
@@ -156,6 +166,21 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
       child: Dismissible(
         key: ValueKey('tx_all_${entry.id}'),
         direction: DismissDirection.endToStart,
+        confirmDismiss: (_) => showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('মুছে ফেলার নিশ্চিতকরণ'),
+            content: Text('আপনি কি "${entry.name}" মুছে ফেলতে চান?'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('হ্যাঁ, মুছুন'),
+              ),
+            ],
+          ),
+        ),
         background: Container(
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 20),
@@ -180,11 +205,14 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   ],
                 ),
               ),
-              Text(
-                '${isInc ? '+' : '-'}${store.formatAmount(entry.amount)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  '${isInc ? '+' : '-'}${store.formatAmount(entry.amount)}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E),
+                  ),
                 ),
               ),
             ],

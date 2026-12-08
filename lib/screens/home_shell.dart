@@ -1,9 +1,10 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/update_manager.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
 import '../widgets/add_entry_sheet.dart';
+import '../widgets/update_dialog.dart';
 import 'dashboard_screen.dart';
 import 'dues_screen.dart';
 import 'savings_assets_screen.dart';
@@ -20,12 +21,16 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tabIndex = 0;
-  bool _privacyBlur = false;
+  bool _privacyHide = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // অ্যাপ খোলার পর ব্যাকগ্রাউন্ডে নিঃশব্দে গিটহাব আপডেট চেক করবে
+    Future.delayed(const Duration(seconds: 2), () {
+      UpdateManager.instance.checkForUpdate(widget.store.githubRepo, silent: true);
+    });
   }
 
   @override
@@ -37,7 +42,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
-      setState(() => _privacyBlur = true);
+      setState(() => _privacyHide = true);
       if (widget.store.stealthMode && !widget.store.hideBalances) {
         widget.store.toggleHideBalances();
       }
@@ -45,13 +50,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         widget.store.lockApp();
       }
     } else if (state == AppLifecycleState.resumed) {
-      setState(() => _privacyBlur = false);
+      setState(() => _privacyHide = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
+    final isDark = isDarkThemeMode(store.activeTheme);
+    final updater = UpdateManager.instance;
     final titles = const ['আয়-ব্যয়ের হিসাব', 'ধার-দেনা', 'সঞ্চয় ও সম্পদ', 'সেটিংস'];
     final pages = [
       DashboardScreen(store: store, onSelectTab: (i) => setState(() => _tabIndex = i)),
@@ -62,29 +69,46 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
     Widget scaffold = AppBackground(
       themeMode: store.activeTheme,
-      accent: accentColorFor(store.activeColor),
+      accentKey: store.activeColor,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
           scrolledUnderElevation: 0,
-          leadingWidth: 54,
+          leadingWidth: 52,
           leading: Padding(
             padding: const EdgeInsets.only(left: 14),
             child: Center(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.asset('assets/icon/app_icon.png', width: 34, height: 34),
+                borderRadius: BorderRadius.circular(11),
+                child: Image.asset('assets/icon/app_icon.png', width: 32, height: 32),
               ),
             ),
           ),
           title: Text(titles[_tabIndex], style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
           actions: [
-            IconButton(
-              tooltip: 'ব্যালেন্স লুকান/দেখুন',
-              onPressed: store.toggleHideBalances,
-              icon: Icon(store.hideBalances ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            // ডাবল চোখ বাদ দিয়ে স্মার্ট ইন-অ্যাপ আপডেট আইকন (নতুন আপডেট থাকলে লাল ডট দেখাবে)
+            AnimatedBuilder(
+              animation: updater,
+              builder: (_, __) => IconButton(
+                tooltip: 'আপডেট চেক করুন',
+                onPressed: () async {
+                  if (updater.hasUpdate || updater.isDownloading) {
+                    showInAppUpdateDialog(context);
+                  } else {
+                    await updater.checkForUpdate(store.githubRepo, silent: false);
+                    if (context.mounted) showInAppUpdateDialog(context);
+                  }
+                },
+                icon: Badge(
+                  isLabelVisible: updater.hasUpdate,
+                  child: Icon(
+                    updater.isDownloading ? Icons.downloading_rounded : Icons.system_update_rounded,
+                    size: 22,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -100,16 +124,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               )
             : null,
         bottomNavigationBar: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          child: Container(
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF111827).withAlpha(242) : Colors.white.withAlpha(242),
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(
+                color: isDark ? Colors.white.withAlpha(26) : Colors.black.withAlpha(16),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha(isDark ? 90 : 20),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(26),
               child: NavigationBar(
-                height: 66,
-                backgroundColor: isDarkThemeMode(store.activeTheme)
-                    ? const Color(0xFF0F172A).withAlpha(200)
-                    : Colors.white.withAlpha(210),
+                height: 64,
+                backgroundColor: Colors.transparent,
+                elevation: 0,
                 selectedIndex: _tabIndex,
                 onDestinationSelected: (i) {
                   HapticFeedback.selectionClick();
@@ -128,14 +164,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
     );
 
-    if (_privacyBlur) {
+    if (_privacyHide) {
       return Stack(
         children: [
           scaffold,
           Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-              child: Container(color: Colors.black.withAlpha(110)),
+            child: Container(
+              color: const Color(0xFF060A14).withAlpha(235),
+              child: const Center(
+                child: Icon(Icons.lock_outline_rounded, size: 54, color: Colors.white54),
+              ),
             ),
           ),
         ],

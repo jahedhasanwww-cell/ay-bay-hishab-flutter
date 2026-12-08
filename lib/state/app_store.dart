@@ -9,11 +9,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/finance_models.dart';
+import '../theme/app_themes.dart';
 
 class AppStore extends ChangeNotifier {
   static const String _storageKey = 'ay_bay_flutter_state_v1';
 
   List<ExpenseEntry> expenses = [];
+  String selectedMonth = 'all'; // 'all' or 'YYYY-MM'
   double monthlyBudget = 0;
   Map<String, String> tabCurrencies = {
     'home': 'BDT',
@@ -22,11 +24,12 @@ class AppStore extends ChangeNotifier {
     'savings': 'BDT',
     'assets': 'BDT',
   };
-  String activeTheme = 'indigo'; // light | dark | glass | darkglass | indigo
-  String activeColor = 'emerald';
+  String activeTheme = 'glass'; // light | dark | glass
+  String activeColor = 'indigo'; // emerald | indigo | blue | purple | amber
   String activeLang = 'bn'; // bn | en
   bool hideBalances = false;
   bool stealthMode = false;
+  String githubRepo = 'jahedhasanwww-cell/ay-bay-hishab-flutter';
 
   String pinHash = '';
   String pinRecovery = '';
@@ -55,8 +58,9 @@ class AppStore extends ChangeNotifier {
   List<AssetItem> assets = [];
   List<RecurringRule> recurringRules = [];
   Map<String, double> categoryBudgets = {};
+  List<String> customExpenseCategories = [];
 
-  final List<String> expenseCategories = const [
+  final List<String> _baseExpenseCategories = const [
     'খাবার',
     'যাতায়াত',
     'বিল',
@@ -65,6 +69,11 @@ class AppStore extends ChangeNotifier {
     'স্বাস্থ্য',
     'অন্যান্য',
   ];
+
+  List<String> get expenseCategories => [
+        ..._baseExpenseCategories,
+        ...customExpenseCategories.where((c) => !_baseExpenseCategories.contains(c)),
+      ];
 
   final List<String> incomeCategories = const [
     'বেতন',
@@ -96,6 +105,7 @@ class AppStore extends ChangeNotifier {
         }
       } catch (_) {}
     }
+    activeTheme = normalizeThemeMode(activeTheme);
     if (pinHash.isNotEmpty) {
       isLocked = true;
     }
@@ -110,7 +120,67 @@ class AppStore extends ChangeNotifier {
   }
 
   // =========================================================================
-  // CURRENCY FORMATTING (LTR-SAFE SAR FIRST + BDT IN PARENTHESES ON MAIN TOTALS)
+  // MONTH FILTERING
+  // =========================================================================
+  List<String> get availableMonths {
+    final set = <String>{};
+    for (final e in expenses) {
+      if (e.date.length >= 7) set.add(e.date.substring(0, 7));
+    }
+    set.add(currentMonthKey());
+    final list = set.toList()..sort((a, b) => b.compareTo(a));
+    return list;
+  }
+
+  String formatMonthLabel(String ym) {
+    if (ym == 'all') return activeLang == 'en' ? 'All Months' : 'সব মাস';
+    final parts = ym.split('-');
+    if (parts.length < 2) return ym;
+    const bnMonths = [
+      'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+      'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'
+    ];
+    const enMonths = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    final m = (int.tryParse(parts[1]) ?? 1).clamp(1, 12);
+    final name = activeLang == 'en' ? enMonths[m - 1] : bnMonths[m - 1];
+    return '$name ${parts[0]}';
+  }
+
+  void setSelectedMonth(String ym) {
+    selectedMonth = ym;
+    HapticFeedback.selectionClick();
+    notifyListeners();
+  }
+
+  List<ExpenseEntry> get filteredMonthExpenses {
+    if (selectedMonth == 'all') return expenses;
+    return expenses.where((e) => e.date.startsWith(selectedMonth)).toList();
+  }
+
+  double get filteredIncome => filteredMonthExpenses
+      .where((e) => e.type == 'income')
+      .fold(0.0, (s, e) => s + e.amount);
+
+  double get filteredExpense => filteredMonthExpenses
+      .where((e) => e.type != 'income')
+      .fold(0.0, (s, e) => s + e.amount);
+
+  double get filteredNetCash => filteredIncome - filteredExpense;
+
+  Map<String, double> get filteredWalletBalances {
+    final map = {'ক্যাশ': 0.0, 'বিকাশ': 0.0, 'নগদ': 0.0, 'ব্যাংক': 0.0};
+    for (final e in filteredMonthExpenses) {
+      final w = map.containsKey(e.wallet) ? e.wallet : 'ক্যাশ';
+      map[w] = (map[w] ?? 0) + (e.type == 'income' ? e.amount : -e.amount);
+    }
+    return map;
+  }
+
+  // =========================================================================
+  // LTR-SAFE CURRENCY FORMATTING (NEVER FLIPS RIYAL TO THE RIGHT)
   // =========================================================================
   String currencyCode(String section) => tabCurrencies[section] ?? 'BDT';
 
@@ -119,26 +189,25 @@ class AppStore extends ChangeNotifier {
   String formatAmount(double amount, {String section = 'home'}) {
     if (hideBalances) return '${currencySymbol(section)} ••••';
     final fmt = NumberFormat('#,##0.00', 'en_US');
-    final neg = amount < 0;
-    final sym = currencySymbol(section);
-    final str = '${neg ? '-' : ''}$sym${fmt.format(amount.abs())}';
-    return '\u2066$str\u2069';
+    final neg = amount < 0 ? '-' : '';
+    final numStr = fmt.format(amount.abs());
+    if (currencyCode(section) == 'SAR') {
+      return '$neg\u2066﷼\u2069 $numStr';
+    }
+    return '$neg৳$numStr';
   }
 
-  String formatMainTotal(double amount, {String section = 'home'}) {
-    if (hideBalances) return '${currencySymbol(section)} ••••';
-    final base = formatAmount(amount, section: section);
-    if (currencyCode(section) == 'SAR' && sarToBdtRate > 0) {
-      final bdt = amount * sarToBdtRate;
-      final fmt = NumberFormat('#,##0.00', 'en_US');
-      final bdtStr = '${bdt < 0 ? '-' : ''}৳${fmt.format(bdt.abs())}';
-      return '\u2066$base ($bdtStr)\u2069';
-    }
-    return base;
+  String? bdtSubtitle(double amount, {String section = 'home'}) {
+    if (hideBalances) return null;
+    if (currencyCode(section) != 'SAR' || sarToBdtRate <= 0) return null;
+    final bdt = amount * sarToBdtRate;
+    final fmt = NumberFormat('#,##0.00', 'en_US');
+    final neg = bdt < 0 ? '-' : '';
+    return '(${neg}৳${fmt.format(bdt.abs())})';
   }
 
   // =========================================================================
-  // COMPUTED TOTALS
+  // GLOBAL TOTALS (ALL-TIME FOR NET WORTH)
   // =========================================================================
   double get totalIncome => expenses
       .where((e) => e.type == 'income')
@@ -150,17 +219,8 @@ class AppStore extends ChangeNotifier {
 
   double get netCashBalance => totalIncome - totalExpense;
 
-  Map<String, double> get walletBalances {
-    final map = {'ক্যাশ': 0.0, 'বিকাশ': 0.0, 'নগদ': 0.0, 'ব্যাংক': 0.0};
-    for (final e in expenses) {
-      final w = map.containsKey(e.wallet) ? e.wallet : 'ক্যাশ';
-      map[w] = (map[w] ?? 0) + (e.type == 'income' ? e.amount : -e.amount);
-    }
-    return map;
-  }
-
   double get currentMonthExpense {
-    final ym = currentMonthKey();
+    final ym = selectedMonth == 'all' ? currentMonthKey() : selectedMonth;
     return expenses
         .where((e) => e.type != 'income' && e.date.startsWith(ym))
         .fold(0.0, (s, e) => s + e.amount);
@@ -199,7 +259,7 @@ class AppStore extends ChangeNotifier {
       netCashBalance + netSavings + totalAssets + totalReceivableAll - totalPayableAll;
 
   List<Map<String, dynamic>> get categoryBudgetAlerts {
-    final ym = currentMonthKey();
+    final ym = selectedMonth == 'all' ? currentMonthKey() : selectedMonth;
     final Map<String, double> spent = {};
     for (final e in expenses) {
       if (e.type != 'income' && e.date.startsWith(ym)) {
@@ -299,8 +359,22 @@ class AppStore extends ChangeNotifier {
   }
 
   // =========================================================================
-  // EXPENSES & RECURRING
+  // EXPENSES, CUSTOM CATEGORIES & RECURRING
   // =========================================================================
+  void addCustomCategory(String cat) {
+    final c = cat.trim();
+    if (c.isEmpty || expenseCategories.contains(c)) return;
+    customExpenseCategories.add(c);
+    save();
+    notifyListeners();
+  }
+
+  void removeCustomCategory(String cat) {
+    customExpenseCategories.remove(cat);
+    save();
+    notifyListeners();
+  }
+
   String? addOrUpdateExpense({
     int? editId,
     required String name,
@@ -413,7 +487,7 @@ class AppStore extends ChangeNotifier {
   }
 
   // =========================================================================
-  // DUES & PERSON FIFO PAYMENTS
+  // DUES, PROFILES & PARTIAL PAYMENT EDIT/DELETE
   // =========================================================================
   void setActiveDueProfile(String id) {
     activeDueProfileId = id;
@@ -424,6 +498,15 @@ class AppStore extends ChangeNotifier {
     final id = 'prof_${DateTime.now().millisecondsSinceEpoch}';
     dueProfiles.add(DueProfile(id: id, name: name.trim()));
     activeDueProfileId = id;
+    save();
+    notifyListeners();
+  }
+
+  void deleteDueProfile(String id) {
+    if (dueProfiles.length <= 1) return;
+    dueProfiles.removeWhere((p) => p.id == id);
+    dues.removeWhere((d) => d.profileId == id);
+    activeDueProfileId = dueProfiles.first.id;
     save();
     notifyListeners();
   }
@@ -455,7 +538,10 @@ class AppStore extends ChangeNotifier {
   }
 
   void updateDue(DueEntry updated) {
-    dues = dues.map((d) => d.id == updated.id ? updated : d).toList();
+    final fully = updated.paidAmount >= updated.amount - 0.005;
+    final normalized = updated.copyWith(paid: fully || (updated.paidAmount == 0 && updated.paid));
+    dues = dues.map((d) => d.id == normalized.id ? normalized : d).toList();
+    HapticFeedback.lightImpact();
     save();
     notifyListeners();
   }
@@ -475,13 +561,23 @@ class AppStore extends ChangeNotifier {
       final newPaid = d.paidAmount + applied;
       final fully = newPaid >= d.amount - 0.005;
       final pays = [...d.payments, DuePayment(amount: applied, date: today, method: method, note: note)];
-      return d.copyWith(
-        paid: fully,
-        paidAmount: fully ? d.amount : newPaid,
-        payments: pays,
-      );
+      return d.copyWith(paid: fully, paidAmount: fully ? d.amount : newPaid, payments: pays);
     }).toList();
     HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void deleteDuePayment(int dueId, int paymentIndex) {
+    dues = dues.map((d) {
+      if (d.id != dueId) return d;
+      final list = [...d.payments];
+      if (paymentIndex < 0 || paymentIndex >= list.length) return d;
+      list.removeAt(paymentIndex);
+      final sum = list.fold(0.0, (s, p) => s + p.amount);
+      final fully = list.isNotEmpty && sum >= d.amount - 0.005;
+      return d.copyWith(payments: list, paidAmount: sum, paid: fully);
+    }).toList();
     save();
     notifyListeners();
   }
@@ -499,8 +595,7 @@ class AppStore extends ChangeNotifier {
       ..sort((a, b) => a.date.compareTo(b.date));
 
     double left = payAmt;
-    final matchingIds = matching.map((e) => e.id).toList();
-    for (final id in matchingIds) {
+    for (final id in matching.map((e) => e.id)) {
       if (left <= 0.004) break;
       dues = dues.map((d) {
         if (d.id != id) return d;
@@ -511,11 +606,7 @@ class AppStore extends ChangeNotifier {
         final newPaid = d.paidAmount + chunk;
         final fully = newPaid >= d.amount - 0.005;
         final pays = [...d.payments, DuePayment(amount: chunk, date: today, method: method, note: note)];
-        return d.copyWith(
-          paid: fully,
-          paidAmount: fully ? d.amount : newPaid,
-          payments: pays,
-        );
+        return d.copyWith(paid: fully, paidAmount: fully ? d.amount : newPaid, payments: pays);
       }).toList();
     }
     HapticFeedback.lightImpact();
@@ -524,7 +615,7 @@ class AppStore extends ChangeNotifier {
   }
 
   // =========================================================================
-  // LEDGER (আমানত খাতা)
+  // LEDGER (আমানত খাতা) — ADD, EDIT, DELETE
   // =========================================================================
   void addLedgerAccount(String name) {
     final id = 'acc_${DateTime.now().millisecondsSinceEpoch}';
@@ -557,6 +648,12 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateLedgerTx(LedgerTx updated) {
+    ledgerTransactions = ledgerTransactions.map((t) => t.id == updated.id ? updated : t).toList();
+    save();
+    notifyListeners();
+  }
+
   void deleteLedgerTx(int id) {
     ledgerTransactions.removeWhere((t) => t.id == id);
     save();
@@ -564,7 +661,7 @@ class AppStore extends ChangeNotifier {
   }
 
   // =========================================================================
-  // SAVINGS, SINKING FUNDS & ASSETS
+  // SAVINGS, SINKING FUNDS & ASSETS — ADD, EDIT, DELETE
   // =========================================================================
   void setSavingsGoal(String name, double target) {
     savingsGoal = target > 0 ? SavingsGoal(name: name.trim(), target: target) : null;
@@ -575,16 +672,15 @@ class AppStore extends ChangeNotifier {
   void addSavingsTx(String type, double amount, String note, String category, String date) {
     savingsHistory.insert(
       0,
-      SavingsTx(
-        id: _nextId++,
-        type: type,
-        amount: amount,
-        note: note.trim(),
-        category: category,
-        date: date,
-      ),
+      SavingsTx(id: _nextId++, type: type, amount: amount, note: note.trim(), category: category, date: date),
     );
     HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void updateSavingsTx(SavingsTx updated) {
+    savingsHistory = savingsHistory.map((s) => s.id == updated.id ? updated : s).toList();
     save();
     notifyListeners();
   }
@@ -627,6 +723,12 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateAsset(AssetItem updated) {
+    assets = assets.map((a) => a.id == updated.id ? updated : a).toList();
+    save();
+    notifyListeners();
+  }
+
   void deleteAsset(int id) {
     assets.removeWhere((a) => a.id == id);
     save();
@@ -634,11 +736,10 @@ class AppStore extends ChangeNotifier {
   }
 
   // =========================================================================
-  // SETTINGS & LIVE RATES
+  // SETTINGS, LIVE RATES & EXPORTS
   // =========================================================================
   void setTheme(String mode) {
-    activeTheme = mode;
-    if (mode == 'indigo') activeColor = 'indigo';
+    activeTheme = normalizeThemeMode(mode);
     HapticFeedback.selectionClick();
     save();
     notifyListeners();
@@ -697,6 +798,15 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setGithubRepo(String slug) {
+    final s = slug.trim();
+    if (s.contains('/')) {
+      githubRepo = s;
+      save();
+      notifyListeners();
+    }
+  }
+
   Future<bool> fetchLiveRates() async {
     try {
       final results = await Future.wait([
@@ -718,16 +828,12 @@ class AppStore extends ChangeNotifier {
       if (results[2].statusCode == 200) {
         final d = jsonDecode(results[2].body);
         final oz = (d['price'] as num?)?.toDouble();
-        if (oz != null && oz > 0) {
-          goldPerBhoriBdt = (oz * (11.664 / 31.1035) * usdToBdtRate).roundToDouble();
-        }
+        if (oz != null && oz > 0) goldPerBhoriBdt = (oz * (11.664 / 31.1035) * usdToBdtRate).roundToDouble();
       }
       if (results[3].statusCode == 200) {
         final d = jsonDecode(results[3].body);
         final oz = (d['price'] as num?)?.toDouble();
-        if (oz != null && oz > 0) {
-          silverPerBhoriBdt = (oz * (11.664 / 31.1035) * usdToBdtRate).roundToDouble();
-        }
+        if (oz != null && oz > 0) silverPerBhoriBdt = (oz * (11.664 / 31.1035) * usdToBdtRate).roundToDouble();
       }
       save();
       notifyListeners();
@@ -737,9 +843,18 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  // =========================================================================
-  // JSON BACKUP & RESTORE (100% COMPATIBLE WITH EXISTING WEB APP VERSION 10!)
-  // =========================================================================
+  Future<void> exportExpensesCsv() async {
+    final buf = StringBuffer('Date,Type,Name,Category,Wallet,Amount\n');
+    for (final e in filteredMonthExpenses) {
+      final safeName = e.name.replaceAll('"', '""');
+      buf.writeln('${e.date},${e.type},"$safeName",${e.category},${e.wallet},${e.amount}');
+    }
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/ay-bay-transactions-${todayStr()}.csv');
+    await file.writeAsString(buf.toString());
+    await Share.shareXFiles([XFile(file.path)], text: 'আয়-ব্যয়ের CSV রিপোর্ট');
+  }
+
   Map<String, dynamic> buildBackupPayload({bool includeSecurity = false}) {
     final map = <String, dynamic>{
       'app': 'amar-ay-bay',
@@ -751,6 +866,7 @@ class AppStore extends ChangeNotifier {
       'activeTheme': activeTheme,
       'activeColor': activeColor,
       'activeLang': activeLang,
+      'customCategories': {'expense': customExpenseCategories},
       'savingsGoal': savingsGoal?.toJson(),
       'savingsHistory': savingsHistory.map((s) => s.toJson()).toList(),
       'sinkingFunds': sinkingFunds.map((f) => f.toJson()).toList(),
@@ -769,6 +885,7 @@ class AppStore extends ChangeNotifier {
       map['pinRecovery'] = pinRecovery;
       map['biometricEnabled'] = biometricEnabled;
       map['stealthMode'] = stealthMode;
+      map['githubRepo'] = githubRepo;
     }
     return map;
   }
@@ -809,11 +926,14 @@ class AppStore extends ChangeNotifier {
       }
     }
     if (p['monthlyBudget'] is num) monthlyBudget = (p['monthlyBudget'] as num).toDouble();
-    if (p['activeTheme'] is String) activeTheme = p['activeTheme'];
-    if (p['activeColor'] is String) activeColor = p['activeColor'];
+    if (p['activeTheme'] is String) activeTheme = normalizeThemeMode(p['activeTheme']);
+    if (p['activeColor'] is String) activeColor = accentPresetFor(p['activeColor']).key;
     if (p['activeLang'] is String) activeLang = p['activeLang'];
     if (p['sarToBdtRate'] is num && (p['sarToBdtRate'] as num) > 0) {
       sarToBdtRate = (p['sarToBdtRate'] as num).toDouble();
+    }
+    if (p['customCategories'] is Map && p['customCategories']['expense'] is List) {
+      customExpenseCategories = (p['customCategories']['expense'] as List).map((e) => e.toString()).toList();
     }
     if (p['tabCurrencies'] is Map) {
       final tc = Map<String, dynamic>.from(p['tabCurrencies']);
@@ -906,6 +1026,9 @@ class AppStore extends ChangeNotifier {
       pinRecovery = (p['pinRecovery'] ?? '').toString();
       biometricEnabled = p['biometricEnabled'] == true;
       stealthMode = p['stealthMode'] == true;
+      if (p['githubRepo'] is String && (p['githubRepo'] as String).contains('/')) {
+        githubRepo = p['githubRepo'];
+      }
     }
     _nextId = maxId + 1;
   }

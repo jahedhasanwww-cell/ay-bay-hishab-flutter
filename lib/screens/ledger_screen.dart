@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/finance_models.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
 
@@ -19,7 +20,7 @@ class LedgerScreen extends StatelessWidget {
 
         return AppBackground(
           themeMode: store.activeTheme,
-          accent: accentColorFor(store.activeColor),
+          accentKey: store.activeColor,
           child: Scaffold(
             backgroundColor: Colors.transparent,
             appBar: AppBar(
@@ -29,7 +30,7 @@ class LedgerScreen extends StatelessWidget {
             floatingActionButton: store.activeLedgerAccId.isEmpty
                 ? null
                 : FloatingActionButton.extended(
-                    onPressed: () => _showAddTxSheet(context),
+                    onPressed: () => _showTxSheet(context),
                     icon: const Icon(Icons.add),
                     label: const Text('জমা / উত্তোলন'),
                   ),
@@ -70,15 +71,29 @@ class LedgerScreen extends StatelessWidget {
                       children: [
                         const Text('বর্তমান স্থিতি (ব্যালেন্স)', style: TextStyle(fontSize: 12, color: Colors.grey)),
                         const SizedBox(height: 4),
-                        Text(store.formatMainTotal(bal, section: 'ledger'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                        MoneyDisplay(
+                          primaryText: store.formatAmount(bal, section: 'ledger'),
+                          bdtSubText: store.bdtSubtitle(bal, section: 'ledger'),
+                          primaryStyle: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: Theme.of(context).textTheme.bodyLarge?.color,
+                          ),
+                        ),
                         const SizedBox(height: 12),
                         Row(
                           children: [
                             Expanded(
-                              child: Text('মোট জমা: ${store.formatAmount(dep, section: 'ledger')}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF10B981))),
+                              child: Directionality(
+                                textDirection: TextDirection.ltr,
+                                child: Text('জমা: ${store.formatAmount(dep, section: 'ledger')}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF10B981))),
+                              ),
                             ),
                             Expanded(
-                              child: Text('উত্তোলন: ${store.formatAmount(wd, section: 'ledger')}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF43F5E))),
+                              child: Directionality(
+                                textDirection: TextDirection.ltr,
+                                child: Text('উত্তোলন: ${store.formatAmount(wd, section: 'ledger')}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF43F5E))),
+                              ),
                             ),
                           ],
                         ),
@@ -99,7 +114,8 @@ class LedgerScreen extends StatelessWidget {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: GlassCard(
                           themeMode: store.activeTheme,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          onTap: () => _showTxSheet(context, existing: tx),
                           child: Row(
                             children: [
                               Expanded(
@@ -111,12 +127,21 @@ class LedgerScreen extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              Text(
-                                '${isWd ? '-' : '+'}${store.formatAmount(tx.amount, section: 'ledger')}',
-                                style: TextStyle(fontWeight: FontWeight.w800, color: isWd ? const Color(0xFFF43F5E) : const Color(0xFF10B981)),
+                              Directionality(
+                                textDirection: TextDirection.ltr,
+                                child: Text(
+                                  '${isWd ? '-' : '+'}${store.formatAmount(tx.amount, section: 'ledger')}',
+                                  style: TextStyle(fontWeight: FontWeight.w800, color: isWd ? const Color(0xFFF43F5E) : const Color(0xFF10B981)),
+                                ),
                               ),
                               IconButton(
-                                onPressed: () => store.deleteLedgerTx(tx.id),
+                                tooltip: 'এডিট',
+                                onPressed: () => _showTxSheet(context, existing: tx),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                              ),
+                              IconButton(
+                                tooltip: 'মুছুন',
+                                onPressed: () => _confirmDelete(context, tx),
                                 icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
                               ),
                             ],
@@ -130,6 +155,27 @@ class LedgerScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  void _confirmDelete(BuildContext context, LedgerTx tx) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('লেনদেন মুছুন'),
+        content: Text('আপনি কি ${store.formatAmount(tx.amount, section: 'ledger')} এন্ট্রিটি মুছে ফেলতে চান?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('না')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () {
+              store.deleteLedgerTx(tx.id);
+              Navigator.pop(ctx);
+            },
+            child: const Text('হ্যাঁ, মুছুন'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -156,10 +202,10 @@ class LedgerScreen extends StatelessWidget {
     );
   }
 
-  void _showAddTxSheet(BuildContext context) {
-    String type = 'deposit';
-    final amtCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
+  void _showTxSheet(BuildContext context, {LedgerTx? existing}) {
+    String type = existing?.type ?? 'deposit';
+    final amtCtrl = TextEditingController(text: existing != null ? existing.amount.toString() : '');
+    final noteCtrl = TextEditingController(text: existing?.note ?? '');
 
     showModalBottomSheet(
       context: context,
@@ -173,7 +219,7 @@ class LedgerScreen extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('জমা / উত্তোলন লিখুন', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              Text(existing != null ? 'আমানত এডিট করুন' : 'জমা / উত্তোলন লিখুন', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
               SegmentedButton<String>(
                 segments: const [
@@ -192,10 +238,21 @@ class LedgerScreen extends StatelessWidget {
                 onPressed: () {
                   final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
                   if (amt <= 0) return;
-                  store.addLedgerTx(type, amt, noteCtrl.text, store.todayStr());
+                  if (existing != null) {
+                    store.updateLedgerTx(LedgerTx(
+                      id: existing.id,
+                      accountId: existing.accountId,
+                      type: type,
+                      amount: amt,
+                      note: noteCtrl.text.trim(),
+                      date: existing.date,
+                    ));
+                  } else {
+                    store.addLedgerTx(type, amt, noteCtrl.text, store.todayStr());
+                  }
                   Navigator.pop(ctx);
                 },
-                child: const Text('সেভ করুন'),
+                child: Text(existing != null ? 'আপডেট করুন' : 'সেভ করুন'),
               ),
             ],
           ),

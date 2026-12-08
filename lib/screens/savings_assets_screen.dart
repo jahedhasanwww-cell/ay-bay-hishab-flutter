@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/finance_models.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
 
@@ -35,7 +36,7 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
       builder: (context, _) {
         final store = widget.store;
         final content = ListView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 110),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
           children: [
             SegmentedButton<int>(
               segments: const [
@@ -54,7 +55,7 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
 
         return AppBackground(
           themeMode: store.activeTheme,
-          accent: accentColorFor(store.activeColor),
+          accentKey: store.activeColor,
           child: Scaffold(
             backgroundColor: Colors.transparent,
             appBar: AppBar(
@@ -89,13 +90,27 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
                 ),
               ],
             ),
-            Text(store.formatMainTotal(saved, section: 'savings'), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+            MoneyDisplay(
+              primaryText: store.formatAmount(saved, section: 'savings'),
+              bdtSubText: store.bdtSubtitle(saved, section: 'savings'),
+              primaryStyle: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w800,
+                color: Theme.of(context).textTheme.bodyLarge?.color,
+              ),
+            ),
             const SizedBox(height: 8),
             Row(
               children: [
-                Text('জমা (+): ${store.formatAmount(store.totalSavingsDeposit, section: 'savings')}', style: const TextStyle(fontSize: 12, color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text('জমা (+): ${store.formatAmount(store.totalSavingsDeposit, section: 'savings')}', style: const TextStyle(fontSize: 12, color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
+                ),
                 const SizedBox(width: 14),
-                Text('উত্তোলন (−): ${store.formatAmount(store.totalSavingsWithdraw, section: 'savings')}', style: const TextStyle(fontSize: 12, color: Color(0xFFF43F5E), fontWeight: FontWeight.bold)),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text('উত্তোলন (−): ${store.formatAmount(store.totalSavingsWithdraw, section: 'savings')}', style: const TextStyle(fontSize: 12, color: Color(0xFFF43F5E), fontWeight: FontWeight.bold)),
+                ),
               ],
             ),
             if (goal != null) ...[
@@ -110,7 +125,10 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
               const SizedBox(height: 6),
               LinearProgressIndicator(value: pct, minHeight: 8, borderRadius: BorderRadius.circular(10)),
               const SizedBox(height: 4),
-              Text('${store.formatAmount(saved, section: 'savings')} / ${store.formatAmount(goal.target, section: 'savings')}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text('${store.formatAmount(saved, section: 'savings')} / ${store.formatAmount(goal.target, section: 'savings')}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              ),
             ],
           ],
         ),
@@ -162,15 +180,15 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('${store.formatAmount(f.saved, section: 'savings')} / ${store.formatAmount(f.target, section: 'savings')}', style: const TextStyle(fontSize: 11)),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text('${store.formatAmount(f.saved, section: 'savings')} / ${store.formatAmount(f.target, section: 'savings')}', style: const TextStyle(fontSize: 11)),
+                      ),
                       Row(
                         children: [
-                          TextButton(
-                            onPressed: () => _showDepositFundDialog(context, store, f.id, f.name),
-                            child: const Text('+ জমা'),
-                          ),
+                          TextButton(onPressed: () => _showDepositFundDialog(context, store, f.id, f.name), child: const Text('+ জমা')),
                           IconButton(
-                            onPressed: () => store.deleteSinkingFund(f.id),
+                            onPressed: () => _confirmDelete(context, f.name, () => store.deleteSinkingFund(f.id)),
                             icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
                           ),
                         ],
@@ -199,7 +217,8 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
             padding: const EdgeInsets.only(bottom: 8),
             child: GlassCard(
               themeMode: store.activeTheme,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              onTap: () => _showSavingsTxSheet(context, store, existing: s),
               child: Row(
                 children: [
                   Expanded(
@@ -211,12 +230,21 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
                       ],
                     ),
                   ),
-                  Text(
-                    '${isWd ? '-' : '+'}${store.formatAmount(s.amount, section: 'savings')}',
-                    style: TextStyle(fontWeight: FontWeight.w800, color: isWd ? const Color(0xFFF43F5E) : const Color(0xFF10B981)),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      '${isWd ? '-' : '+'}${store.formatAmount(s.amount, section: 'savings')}',
+                      style: TextStyle(fontWeight: FontWeight.w800, color: isWd ? const Color(0xFFF43F5E) : const Color(0xFF10B981)),
+                    ),
                   ),
                   IconButton(
-                    onPressed: () => store.deleteSavingsTx(s.id),
+                    tooltip: 'এডিট',
+                    onPressed: () => _showSavingsTxSheet(context, store, existing: s),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: 'মুছুন',
+                    onPressed: () => _confirmDelete(context, s.note.isNotEmpty ? s.note : s.category, () => store.deleteSavingsTx(s.id)),
                     icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
                   ),
                 ],
@@ -236,7 +264,11 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
           children: [
             const Text('মোট জমি, সোনা ও স্থায়ী সম্পদ', style: TextStyle(fontSize: 12, color: Colors.grey)),
             const SizedBox(height: 4),
-            Text(store.formatMainTotal(store.totalAssets, section: 'assets'), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Color(0xFFF59E0B))),
+            MoneyDisplay(
+              primaryText: store.formatAmount(store.totalAssets, section: 'assets'),
+              bdtSubText: store.bdtSubtitle(store.totalAssets, section: 'assets'),
+              primaryStyle: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Color(0xFFF59E0B)),
+            ),
           ],
         ),
       ),
@@ -284,7 +316,7 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
       ),
       const SizedBox(height: 12),
       FilledButton.icon(
-        onPressed: () => _showAddAssetSheet(context, store),
+        onPressed: () => _showAssetSheet(context, store),
         icon: const Icon(Icons.add_business_outlined),
         label: const Text('+ নতুন সম্পদ যোগ করুন'),
       ),
@@ -300,7 +332,8 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
               padding: const EdgeInsets.only(bottom: 8),
               child: GlassCard(
                 themeMode: store.activeTheme,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                onTap: () => _showAssetSheet(context, store, existing: a),
                 child: Row(
                   children: [
                     Expanded(
@@ -312,9 +345,18 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
                         ],
                       ),
                     ),
-                    Text(store.formatAmount(a.value, section: 'assets'), style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFF59E0B))),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(store.formatAmount(a.value, section: 'assets'), style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFF59E0B))),
+                    ),
                     IconButton(
-                      onPressed: () => store.deleteAsset(a.id),
+                      tooltip: 'এডিট',
+                      onPressed: () => _showAssetSheet(context, store, existing: a),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: 'মুছুন',
+                      onPressed: () => _confirmDelete(context, a.name, () => store.deleteAsset(a.id)),
                       icon: const Icon(Icons.delete_outline, size: 18, color: Colors.redAccent),
                     ),
                   ],
@@ -322,6 +364,27 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
               ),
             )),
     ];
+  }
+
+  void _confirmDelete(BuildContext context, String label, VoidCallback onConfirm) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('মুছে ফেলার নিশ্চিতকরণ'),
+        content: Text('আপনি কি "$label" মুছে ফেলতে চান?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('না')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () {
+              onConfirm();
+              Navigator.pop(ctx);
+            },
+            child: const Text('হ্যাঁ, মুছুন'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showGoalDialog(BuildContext context, AppStore store) {
@@ -342,8 +405,7 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
           FilledButton(
             onPressed: () {
-              final t = double.tryParse(tgtCtrl.text.trim()) ?? 0;
-              store.setSavingsGoal(nameCtrl.text, t);
+              store.setSavingsGoal(nameCtrl.text, double.tryParse(tgtCtrl.text.trim()) ?? 0);
               Navigator.pop(ctx);
             },
             child: const Text('সেভ'),
@@ -353,11 +415,14 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
     );
   }
 
-  void _showSavingsTxSheet(BuildContext context, AppStore store) {
-    String type = 'deposit';
-    String cat = 'জরুরি ফান্ড';
-    final amtCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
+  void _showSavingsTxSheet(BuildContext context, AppStore store, {SavingsTx? existing}) {
+    String type = existing?.type ?? 'deposit';
+    String cat = existing?.category ?? 'জরুরি ফান্ড';
+    final amtCtrl = TextEditingController(text: existing != null ? existing.amount.toString() : '');
+    final noteCtrl = TextEditingController(text: existing?.note ?? '');
+    const cats = ['জরুরি ফান্ড', 'ব্যাংক / ডিপিএস', 'ভবিষ্যৎ সঞ্চয়', 'অন্যান্য'];
+    if (!cats.contains(cat)) cat = cats.last;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -370,7 +435,7 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('সঞ্চয় জমা / উত্তোলন', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              Text(existing != null ? 'সঞ্চয় এডিট করুন' : 'সঞ্চয় জমা / উত্তোলন', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
               SegmentedButton<String>(
                 segments: const [
@@ -388,20 +453,29 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
               DropdownButtonFormField<String>(
                 value: cat,
                 decoration: const InputDecoration(labelText: 'খাত', border: OutlineInputBorder()),
-                items: const ['জরুরি ফান্ড', 'ব্যাংক / ডিপিএস', 'ভবিষ্যৎ সঞ্চয়', 'অন্যান্য']
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (v) => setS(() => cat = v ?? 'জরুরি ফান্ড'),
+                items: cats.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                onChanged: (v) => setS(() => cat = v ?? cats.first),
               ),
               const SizedBox(height: 14),
               FilledButton(
                 onPressed: () {
                   final a = double.tryParse(amtCtrl.text.trim()) ?? 0;
                   if (a <= 0) return;
-                  store.addSavingsTx(type, a, noteCtrl.text.isEmpty ? cat : noteCtrl.text, cat, store.todayStr());
+                  if (existing != null) {
+                    store.updateSavingsTx(SavingsTx(
+                      id: existing.id,
+                      type: type,
+                      amount: a,
+                      note: noteCtrl.text.trim().isEmpty ? cat : noteCtrl.text.trim(),
+                      category: cat,
+                      date: existing.date,
+                    ));
+                  } else {
+                    store.addSavingsTx(type, a, noteCtrl.text.isEmpty ? cat : noteCtrl.text, cat, store.todayStr());
+                  }
                   Navigator.pop(ctx);
                 },
-                child: const Text('সেভ করুন'),
+                child: Text(existing != null ? 'আপডেট করুন' : 'সেভ করুন'),
               ),
             ],
           ),
@@ -465,11 +539,14 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
     );
   }
 
-  void _showAddAssetSheet(BuildContext context, AppStore store) {
-    String type = 'জমি';
-    final nameCtrl = TextEditingController();
-    final valCtrl = TextEditingController();
-    final qtyCtrl = TextEditingController();
+  void _showAssetSheet(BuildContext context, AppStore store, {AssetItem? existing}) {
+    const types = ['জমি', 'সোনা', 'বাড়ি', 'গাড়ি', 'বিনিয়োগ', 'অন্যান্য'];
+    String type = existing?.type ?? 'জমি';
+    if (!types.contains(type)) type = 'অন্যান্য';
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final valCtrl = TextEditingController(text: existing != null ? existing.value.toString() : '');
+    final qtyCtrl = TextEditingController(text: existing?.qty ?? '');
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -482,14 +559,12 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('নতুন সম্পদ যোগ করুন', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              Text(existing != null ? 'সম্পদ এডিট করুন' : 'নতুন সম্পদ যোগ করুন', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: type,
                 decoration: const InputDecoration(labelText: 'সম্পদের ধরন', border: OutlineInputBorder()),
-                items: const ['জমি', 'সোনা', 'বাড়ি', 'গাড়ি', 'বিনিয়োগ', 'অন্যান্য']
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
+                items: types.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
                 onChanged: (v) => setS(() => type = v ?? 'জমি'),
               ),
               const SizedBox(height: 10),
@@ -503,10 +578,21 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
                 onPressed: () {
                   final v = double.tryParse(valCtrl.text.trim()) ?? 0;
                   if (nameCtrl.text.trim().isEmpty || v <= 0) return;
-                  store.addAsset(type, nameCtrl.text, v, qtyCtrl.text, store.todayStr());
+                  if (existing != null) {
+                    store.updateAsset(AssetItem(
+                      id: existing.id,
+                      type: type,
+                      name: nameCtrl.text.trim(),
+                      value: v,
+                      qty: qtyCtrl.text.trim(),
+                      date: existing.date,
+                    ));
+                  } else {
+                    store.addAsset(type, nameCtrl.text, v, qtyCtrl.text, store.todayStr());
+                  }
                   Navigator.pop(ctx);
                 },
-                child: const Text('সেভ করুন'),
+                child: Text(existing != null ? 'আপডেট করুন' : 'সেভ করুন'),
               ),
             ],
           ),

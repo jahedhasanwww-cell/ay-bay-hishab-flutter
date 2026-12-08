@@ -5,7 +5,7 @@ import '../theme/app_themes.dart';
 
 class ToolsScreen extends StatefulWidget {
   final AppStore store;
-  final int initialSection; // 0 = converter, 1 = recurring, 2 = net worth
+  final int initialSection;
 
   const ToolsScreen({
     super.key,
@@ -48,7 +48,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
 
         return AppBackground(
           themeMode: store.activeTheme,
-          accent: accentColorFor(store.activeColor),
+          accentKey: store.activeColor,
           child: Scaffold(
             backgroundColor: Colors.transparent,
             appBar: AppBar(
@@ -58,7 +58,6 @@ class _ToolsScreenState extends State<ToolsScreen> {
             body: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
               children: [
-                // ১. রিয়াল ↔ টাকা কনভার্টার + ২.৫% রেমিট্যান্স বোনাস
                 GlassCard(
                   themeMode: store.activeTheme,
                   child: Column(
@@ -78,7 +77,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                                       _rateCtrl.text = store.sarToBdtRate.toStringAsFixed(2);
                                       setState(() => _fetching = false);
                                       ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text(ok ? 'লাইভ রেট আপডেট হয়েছে: ১ ﷼ = ৳${store.sarToBdtRate}' : 'ইন্টারনেট চেক করুন')),
+                                        SnackBar(content: Text(ok ? 'লাইভ রেট আপডেট: ১ ﷼ = ৳${store.sarToBdtRate}' : 'ইন্টারনেট চেক করুন')),
                                       );
                                     }
                                   },
@@ -126,18 +125,23 @@ class _ToolsScreenState extends State<ToolsScreen> {
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 14),
-
-                // ২. সামগ্রিক সম্পদ (Net Worth) ও রিপোর্ট শেয়ার
                 GlassCard(
                   themeMode: store.activeTheme,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text('💎 সামগ্রিক সম্পদ (Net Worth)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 8),
-                      Text(store.formatMainTotal(store.netWorth, section: 'home'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      MoneyDisplay(
+                        primaryText: store.formatAmount(store.netWorth, section: 'home'),
+                        bdtSubText: store.bdtSubtitle(store.netWorth, section: 'home'),
+                        primaryStyle: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: Theme.of(context).textTheme.bodyLarge?.color,
+                        ),
+                      ),
                       const SizedBox(height: 10),
                       _rowLine('হাতে নগদ ব্যালেন্স', store.formatAmount(store.netCashBalance)),
                       _rowLine('মোট সঞ্চয় (+)', store.formatAmount(store.netSavings, section: 'savings')),
@@ -165,10 +169,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 14),
-
-                // ৩. সক্রিয় রিকারিং বিল
                 GlassCard(
                   themeMode: store.activeTheme,
                   child: Column(
@@ -186,7 +187,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(store.formatAmount(r.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  Directionality(
+                                    textDirection: TextDirection.ltr,
+                                    child: Text(store.formatAmount(r.amount), style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  ),
                                   IconButton(
                                     onPressed: () => store.deleteRecurringRule(r.id),
                                     icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
@@ -212,7 +216,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: TextStyle(fontSize: 12.5, fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
-          Text(val, style: TextStyle(fontSize: bold ? 15 : 13, fontWeight: FontWeight.bold, color: color)),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(val, style: TextStyle(fontSize: bold ? 15 : 13, fontWeight: FontWeight.bold, color: color)),
+          ),
         ],
       ),
     );
