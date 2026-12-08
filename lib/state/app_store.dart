@@ -1,0 +1,912 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/finance_models.dart';
+
+class AppStore extends ChangeNotifier {
+  static const String _storageKey = 'ay_bay_flutter_state_v1';
+
+  List<ExpenseEntry> expenses = [];
+  double monthlyBudget = 0;
+  Map<String, String> tabCurrencies = {
+    'home': 'BDT',
+    'dues': 'BDT',
+    'ledger': 'BDT',
+    'savings': 'BDT',
+    'assets': 'BDT',
+  };
+  String activeTheme = 'indigo'; // light | dark | glass | darkglass | indigo
+  String activeColor = 'emerald';
+  String activeLang = 'bn'; // bn | en
+  bool hideBalances = false;
+  bool stealthMode = false;
+
+  String pinHash = '';
+  String pinRecovery = '';
+  bool biometricEnabled = false;
+  bool isLocked = false;
+
+  double sarToBdtRate = 32.50;
+  double usdToBdtRate = 120.0;
+  double goldPerBhoriBdt = 0;
+  double silverPerBhoriBdt = 0;
+
+  SavingsGoal? savingsGoal;
+  List<SavingsTx> savingsHistory = [];
+  List<SinkingFund> sinkingFunds = [];
+
+  List<DueProfile> dueProfiles = [
+    const DueProfile(id: 'personal', name: 'পার্সোনাল ধার'),
+  ];
+  String activeDueProfileId = 'personal';
+  List<DueEntry> dues = [];
+
+  List<LedgerAccount> ledgerAccounts = [];
+  String activeLedgerAccId = '';
+  List<LedgerTx> ledgerTransactions = [];
+
+  List<AssetItem> assets = [];
+  List<RecurringRule> recurringRules = [];
+  Map<String, double> categoryBudgets = {};
+
+  final List<String> expenseCategories = const [
+    'খাবার',
+    'যাতায়াত',
+    'বিল',
+    'কেনাকাটা',
+    'বিনোদন',
+    'স্বাস্থ্য',
+    'অন্যান্য',
+  ];
+
+  final List<String> incomeCategories = const [
+    'বেতন',
+    'বোনাস',
+    'ব্যবসা',
+    'উপহার',
+    'অন্যান্য',
+  ];
+
+  final List<String> wallets = const ['ক্যাশ', 'বিকাশ', 'নগদ', 'ব্যাংক'];
+
+  int _nextId = 1;
+
+  String todayStr() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  String currentMonthKey() => todayStr().substring(0, 7);
+
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final map = jsonDecode(raw);
+        if (map is Map<String, dynamic>) {
+          _applyPayload(map, includeSecurity: true);
+        }
+      } catch (_) {}
+    }
+    if (pinHash.isNotEmpty) {
+      isLocked = true;
+    }
+    processRecurringTransactions();
+    notifyListeners();
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = buildBackupPayload(includeSecurity: true);
+    await prefs.setString(_storageKey, jsonEncode(map));
+  }
+
+  // =========================================================================
+  // CURRENCY FORMATTING (LTR-SAFE SAR FIRST + BDT IN PARENTHESES ON MAIN TOTALS)
+  // =========================================================================
+  String currencyCode(String section) => tabCurrencies[section] ?? 'BDT';
+
+  String currencySymbol(String section) => currencyCode(section) == 'SAR' ? '﷼' : '৳';
+
+  String formatAmount(double amount, {String section = 'home'}) {
+    if (hideBalances) return '${currencySymbol(section)} ••••';
+    final fmt = NumberFormat('#,##0.00', 'en_US');
+    final neg = amount < 0;
+    final sym = currencySymbol(section);
+    final str = '${neg ? '-' : ''}$sym${fmt.format(amount.abs())}';
+    return '\u2066$str\u2069';
+  }
+
+  String formatMainTotal(double amount, {String section = 'home'}) {
+    if (hideBalances) return '${currencySymbol(section)} ••••';
+    final base = formatAmount(amount, section: section);
+    if (currencyCode(section) == 'SAR' && sarToBdtRate > 0) {
+      final bdt = amount * sarToBdtRate;
+      final fmt = NumberFormat('#,##0.00', 'en_US');
+      final bdtStr = '${bdt < 0 ? '-' : ''}৳${fmt.format(bdt.abs())}';
+      return '\u2066$base ($bdtStr)\u2069';
+    }
+    return base;
+  }
+
+  // =========================================================================
+  // COMPUTED TOTALS
+  // =========================================================================
+  double get totalIncome => expenses
+      .where((e) => e.type == 'income')
+      .fold(0.0, (s, e) => s + e.amount);
+
+  double get totalExpense => expenses
+      .where((e) => e.type != 'income')
+      .fold(0.0, (s, e) => s + e.amount);
+
+  double get netCashBalance => totalIncome - totalExpense;
+
+  Map<String, double> get walletBalances {
+    final map = {'ক্যাশ': 0.0, 'বিকাশ': 0.0, 'নগদ': 0.0, 'ব্যাংক': 0.0};
+    for (final e in expenses) {
+      final w = map.containsKey(e.wallet) ? e.wallet : 'ক্যাশ';
+      map[w] = (map[w] ?? 0) + (e.type == 'income' ? e.amount : -e.amount);
+    }
+    return map;
+  }
+
+  double get currentMonthExpense {
+    final ym = currentMonthKey();
+    return expenses
+        .where((e) => e.type != 'income' && e.date.startsWith(ym))
+        .fold(0.0, (s, e) => s + e.amount);
+  }
+
+  double get totalSavingsDeposit => savingsHistory
+      .where((s) => s.type != 'withdraw')
+      .fold(0.0, (sum, s) => sum + s.amount);
+
+  double get totalSavingsWithdraw => savingsHistory
+      .where((s) => s.type == 'withdraw')
+      .fold(0.0, (sum, s) => sum + s.amount);
+
+  double get netSavings => totalSavingsDeposit - totalSavingsWithdraw;
+
+  double get totalAssets => assets.fold(0.0, (s, a) => s + a.value);
+
+  List<DueEntry> get activeProfileDues =>
+      dues.where((d) => d.profileId == activeDueProfileId).toList();
+
+  double get totalReceivableAll =>
+      dues.where((d) => !d.paid && d.type != 'payable').fold(0.0, (s, d) => s + d.remaining);
+
+  double get totalPayableAll =>
+      dues.where((d) => !d.paid && d.type == 'payable').fold(0.0, (s, d) => s + d.remaining);
+
+  double get activeProfileReceivable => activeProfileDues
+      .where((d) => !d.paid && d.type != 'payable')
+      .fold(0.0, (s, d) => s + d.remaining);
+
+  double get activeProfilePayable => activeProfileDues
+      .where((d) => !d.paid && d.type == 'payable')
+      .fold(0.0, (s, d) => s + d.remaining);
+
+  double get netWorth =>
+      netCashBalance + netSavings + totalAssets + totalReceivableAll - totalPayableAll;
+
+  List<Map<String, dynamic>> get categoryBudgetAlerts {
+    final ym = currentMonthKey();
+    final Map<String, double> spent = {};
+    for (final e in expenses) {
+      if (e.type != 'income' && e.date.startsWith(ym)) {
+        spent[e.category] = (spent[e.category] ?? 0) + e.amount;
+      }
+    }
+    final List<Map<String, dynamic>> alerts = [];
+    categoryBudgets.forEach((cat, limit) {
+      if (limit > 0) {
+        final s = spent[cat] ?? 0;
+        final pct = ((s / limit) * 100).round();
+        if (pct >= 80) {
+          alerts.add({'category': cat, 'spent': s, 'limit': limit, 'pct': pct});
+        }
+      }
+    });
+    return alerts;
+  }
+
+  // =========================================================================
+  // SECURITY (SALTED SHA-256 PIN + BIOMETRIC)
+  // =========================================================================
+  String hashPin(String pin) {
+    final bytes = utf8.encode('ay_bay_vault_salt_v2:$pin');
+    return 'sha256s:${sha256.convert(bytes)}';
+  }
+
+  void setPin(String pin, String recoveryWord) {
+    pinHash = hashPin(pin);
+    pinRecovery = recoveryWord.trim().toLowerCase();
+    HapticFeedback.mediumImpact();
+    save();
+    notifyListeners();
+  }
+
+  void removePin() {
+    pinHash = '';
+    pinRecovery = '';
+    biometricEnabled = false;
+    isLocked = false;
+    save();
+    notifyListeners();
+  }
+
+  bool verifyPin(String entered) {
+    if (pinHash.isEmpty) return true;
+    final ok = entered == pinHash || hashPin(entered) == pinHash;
+    if (ok) {
+      isLocked = false;
+      HapticFeedback.lightImpact();
+      notifyListeners();
+    } else {
+      HapticFeedback.heavyImpact();
+    }
+    return ok;
+  }
+
+  bool resetPinWithRecovery(String answer, String newPin) {
+    if (pinRecovery.isNotEmpty && answer.trim().toLowerCase() != pinRecovery) {
+      return false;
+    }
+    pinHash = hashPin(newPin);
+    isLocked = false;
+    save();
+    notifyListeners();
+    return true;
+  }
+
+  void unlockByBiometric() {
+    isLocked = false;
+    HapticFeedback.lightImpact();
+    notifyListeners();
+  }
+
+  void lockApp() {
+    if (pinHash.isEmpty) return;
+    isLocked = true;
+    notifyListeners();
+  }
+
+  void toggleBiometric(bool enabled) {
+    biometricEnabled = enabled;
+    save();
+    notifyListeners();
+  }
+
+  void toggleHideBalances() {
+    hideBalances = !hideBalances;
+    HapticFeedback.selectionClick();
+    notifyListeners();
+  }
+
+  void toggleStealthMode(bool val) {
+    stealthMode = val;
+    save();
+    notifyListeners();
+  }
+
+  // =========================================================================
+  // EXPENSES & RECURRING
+  // =========================================================================
+  String? addOrUpdateExpense({
+    int? editId,
+    required String name,
+    required double amount,
+    required String category,
+    required String type,
+    required String date,
+    required String wallet,
+    String receiptBase64 = '',
+    bool isRecurring = false,
+  }) {
+    if (editId != null) {
+      expenses = expenses
+          .map((e) => e.id == editId
+              ? e.copyWith(
+                  name: name,
+                  amount: amount,
+                  category: category,
+                  type: type,
+                  date: date,
+                  wallet: wallet,
+                  receiptBase64: receiptBase64,
+                )
+              : e)
+          .toList();
+    } else {
+      expenses.insert(
+        0,
+        ExpenseEntry(
+          id: _nextId++,
+          name: name,
+          amount: amount,
+          category: category,
+          type: type,
+          date: date,
+          wallet: wallet,
+          receiptBase64: receiptBase64,
+        ),
+      );
+      if (isRecurring) {
+        final parts = date.split('-');
+        final day = parts.length >= 3 ? (int.tryParse(parts[2]) ?? 1).clamp(1, 28) : 1;
+        final ym = date.length >= 7 ? date.substring(0, 7) : currentMonthKey();
+        recurringRules.add(RecurringRule(
+          id: DateTime.now().millisecondsSinceEpoch,
+          name: name,
+          amount: amount,
+          category: category,
+          type: type,
+          wallet: wallet,
+          dayOfMonth: day,
+          lastAddedMonth: ym,
+        ));
+      }
+    }
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+
+    if (editId == null && type != 'income' && monthlyBudget > 0) {
+      final spent = currentMonthExpense;
+      if (spent >= monthlyBudget) {
+        return '🚨 সতর্কতা: আপনার মাসিক বাজেট ১০০% ছাড়িয়ে গেছে!';
+      } else if (spent >= monthlyBudget * 0.9) {
+        return '⚠️ সতর্কতা: আপনার মাসিক বাজেটের ৯০% শেষ হয়ে গেছে!';
+      }
+    }
+    return null;
+  }
+
+  void deleteExpense(int id) {
+    expenses.removeWhere((e) => e.id == id);
+    HapticFeedback.mediumImpact();
+    save();
+    notifyListeners();
+  }
+
+  void deleteRecurringRule(int id) {
+    recurringRules.removeWhere((r) => r.id == id);
+    save();
+    notifyListeners();
+  }
+
+  void processRecurringTransactions() {
+    if (recurringRules.isEmpty) return;
+    final now = DateTime.now();
+    final ym = currentMonthKey();
+    final today = todayStr();
+    bool changed = false;
+    recurringRules = recurringRules.map((rule) {
+      if (rule.lastAddedMonth != ym && now.day >= rule.dayOfMonth) {
+        expenses.insert(
+          0,
+          ExpenseEntry(
+            id: _nextId++,
+            name: '${rule.name} (মাসিক)',
+            amount: rule.amount,
+            category: rule.category,
+            type: rule.type,
+            date: today,
+            wallet: rule.wallet,
+          ),
+        );
+        changed = true;
+        return rule.copyWith(lastAddedMonth: ym);
+      }
+      return rule;
+    }).toList();
+    if (changed) save();
+  }
+
+  // =========================================================================
+  // DUES & PERSON FIFO PAYMENTS
+  // =========================================================================
+  void setActiveDueProfile(String id) {
+    activeDueProfileId = id;
+    notifyListeners();
+  }
+
+  void addDueProfile(String name) {
+    final id = 'prof_${DateTime.now().millisecondsSinceEpoch}';
+    dueProfiles.add(DueProfile(id: id, name: name.trim()));
+    activeDueProfileId = id;
+    save();
+    notifyListeners();
+  }
+
+  void addDue({
+    required String type,
+    required String person,
+    required double amount,
+    String note = '',
+    required String date,
+    String dueDate = '',
+  }) {
+    dues.insert(
+      0,
+      DueEntry(
+        id: _nextId++,
+        type: type,
+        person: person.trim(),
+        amount: amount,
+        note: note.trim(),
+        date: date,
+        dueDate: dueDate,
+        profileId: activeDueProfileId,
+      ),
+    );
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void updateDue(DueEntry updated) {
+    dues = dues.map((d) => d.id == updated.id ? updated : d).toList();
+    save();
+    notifyListeners();
+  }
+
+  void deleteDue(int id) {
+    dues.removeWhere((d) => d.id == id);
+    HapticFeedback.mediumImpact();
+    save();
+    notifyListeners();
+  }
+
+  void paySingleDue(int dueId, double payAmt, String method, String note) {
+    final today = todayStr();
+    dues = dues.map((d) {
+      if (d.id != dueId) return d;
+      final applied = payAmt.clamp(0.0, d.remaining).toDouble();
+      final newPaid = d.paidAmount + applied;
+      final fully = newPaid >= d.amount - 0.005;
+      final pays = [...d.payments, DuePayment(amount: applied, date: today, method: method, note: note)];
+      return d.copyWith(
+        paid: fully,
+        paidAmount: fully ? d.amount : newPaid,
+        payments: pays,
+      );
+    }).toList();
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void payPersonTotalFifo(String personName, String type, double payAmt, String method, String note) {
+    final targetLower = personName.trim().toLowerCase();
+    final today = todayStr();
+    final matching = dues
+        .where((d) =>
+            !d.paid &&
+            d.profileId == activeDueProfileId &&
+            d.person.trim().toLowerCase() == targetLower &&
+            (type == 'payable' ? d.type == 'payable' : d.type != 'payable'))
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+
+    double left = payAmt;
+    final matchingIds = matching.map((e) => e.id).toList();
+    for (final id in matchingIds) {
+      if (left <= 0.004) break;
+      dues = dues.map((d) {
+        if (d.id != id) return d;
+        final rem = d.remaining;
+        if (rem <= 0) return d;
+        final chunk = left < rem ? left : rem;
+        left -= chunk;
+        final newPaid = d.paidAmount + chunk;
+        final fully = newPaid >= d.amount - 0.005;
+        final pays = [...d.payments, DuePayment(amount: chunk, date: today, method: method, note: note)];
+        return d.copyWith(
+          paid: fully,
+          paidAmount: fully ? d.amount : newPaid,
+          payments: pays,
+        );
+      }).toList();
+    }
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  // =========================================================================
+  // LEDGER (আমানত খাতা)
+  // =========================================================================
+  void addLedgerAccount(String name) {
+    final id = 'acc_${DateTime.now().millisecondsSinceEpoch}';
+    ledgerAccounts.add(LedgerAccount(id: id, name: name.trim()));
+    activeLedgerAccId = id;
+    save();
+    notifyListeners();
+  }
+
+  void selectLedgerAccount(String id) {
+    activeLedgerAccId = id;
+    notifyListeners();
+  }
+
+  void addLedgerTx(String type, double amount, String note, String date) {
+    if (activeLedgerAccId.isEmpty) return;
+    ledgerTransactions.insert(
+      0,
+      LedgerTx(
+        id: _nextId++,
+        accountId: activeLedgerAccId,
+        type: type,
+        amount: amount,
+        note: note.trim(),
+        date: date,
+      ),
+    );
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void deleteLedgerTx(int id) {
+    ledgerTransactions.removeWhere((t) => t.id == id);
+    save();
+    notifyListeners();
+  }
+
+  // =========================================================================
+  // SAVINGS, SINKING FUNDS & ASSETS
+  // =========================================================================
+  void setSavingsGoal(String name, double target) {
+    savingsGoal = target > 0 ? SavingsGoal(name: name.trim(), target: target) : null;
+    save();
+    notifyListeners();
+  }
+
+  void addSavingsTx(String type, double amount, String note, String category, String date) {
+    savingsHistory.insert(
+      0,
+      SavingsTx(
+        id: _nextId++,
+        type: type,
+        amount: amount,
+        note: note.trim(),
+        category: category,
+        date: date,
+      ),
+    );
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void deleteSavingsTx(int id) {
+    savingsHistory.removeWhere((s) => s.id == id);
+    save();
+    notifyListeners();
+  }
+
+  void addSinkingFund(String name, double target) {
+    sinkingFunds.insert(
+      0,
+      SinkingFund(id: DateTime.now().millisecondsSinceEpoch, name: name.trim(), target: target),
+    );
+    save();
+    notifyListeners();
+  }
+
+  void depositSinkingFund(int id, double amount) {
+    sinkingFunds = sinkingFunds.map((f) => f.id == id ? f.copyWith(saved: f.saved + amount) : f).toList();
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void deleteSinkingFund(int id) {
+    sinkingFunds.removeWhere((f) => f.id == id);
+    save();
+    notifyListeners();
+  }
+
+  void addAsset(String type, String name, double value, String qty, String date) {
+    assets.insert(
+      0,
+      AssetItem(id: _nextId++, type: type, name: name.trim(), value: value, qty: qty.trim(), date: date),
+    );
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void deleteAsset(int id) {
+    assets.removeWhere((a) => a.id == id);
+    save();
+    notifyListeners();
+  }
+
+  // =========================================================================
+  // SETTINGS & LIVE RATES
+  // =========================================================================
+  void setTheme(String mode) {
+    activeTheme = mode;
+    if (mode == 'indigo') activeColor = 'indigo';
+    HapticFeedback.selectionClick();
+    save();
+    notifyListeners();
+  }
+
+  void setAccentColor(String key) {
+    activeColor = key;
+    HapticFeedback.selectionClick();
+    save();
+    notifyListeners();
+  }
+
+  void setTabCurrency(String section, String code) {
+    tabCurrencies[section] = code;
+    HapticFeedback.selectionClick();
+    save();
+    notifyListeners();
+  }
+
+  void setAllTabCurrencies(String code) {
+    for (final k in ['home', 'dues', 'ledger', 'savings', 'assets']) {
+      tabCurrencies[k] = code;
+    }
+    HapticFeedback.selectionClick();
+    save();
+    notifyListeners();
+  }
+
+  void setSarRate(double rate) {
+    if (rate > 0) {
+      sarToBdtRate = rate;
+      save();
+      notifyListeners();
+    }
+  }
+
+  void setMonthlyBudget(double budget) {
+    monthlyBudget = budget < 0 ? 0 : budget;
+    save();
+    notifyListeners();
+  }
+
+  void setCategoryBudget(String cat, double limit) {
+    if (limit > 0) {
+      categoryBudgets[cat] = limit;
+    } else {
+      categoryBudgets.remove(cat);
+    }
+    save();
+    notifyListeners();
+  }
+
+  void setLanguage(String lang) {
+    activeLang = lang;
+    save();
+    notifyListeners();
+  }
+
+  Future<bool> fetchLiveRates() async {
+    try {
+      final results = await Future.wait([
+        http.get(Uri.parse('https://open.er-api.com/v6/latest/SAR')),
+        http.get(Uri.parse('https://open.er-api.com/v6/latest/USD')),
+        http.get(Uri.parse('https://api.gold-api.com/price/XAU')),
+        http.get(Uri.parse('https://api.gold-api.com/price/XAG')),
+      ]);
+      if (results[0].statusCode == 200) {
+        final d = jsonDecode(results[0].body);
+        final bdt = (d['rates']?['BDT'] as num?)?.toDouble();
+        if (bdt != null && bdt > 10) sarToBdtRate = double.parse(bdt.toStringAsFixed(2));
+      }
+      if (results[1].statusCode == 200) {
+        final d = jsonDecode(results[1].body);
+        final bdt = (d['rates']?['BDT'] as num?)?.toDouble();
+        if (bdt != null && bdt > 50) usdToBdtRate = double.parse(bdt.toStringAsFixed(2));
+      }
+      if (results[2].statusCode == 200) {
+        final d = jsonDecode(results[2].body);
+        final oz = (d['price'] as num?)?.toDouble();
+        if (oz != null && oz > 0) {
+          goldPerBhoriBdt = (oz * (11.664 / 31.1035) * usdToBdtRate).roundToDouble();
+        }
+      }
+      if (results[3].statusCode == 200) {
+        final d = jsonDecode(results[3].body);
+        final oz = (d['price'] as num?)?.toDouble();
+        if (oz != null && oz > 0) {
+          silverPerBhoriBdt = (oz * (11.664 / 31.1035) * usdToBdtRate).roundToDouble();
+        }
+      }
+      save();
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // =========================================================================
+  // JSON BACKUP & RESTORE (100% COMPATIBLE WITH EXISTING WEB APP VERSION 10!)
+  // =========================================================================
+  Map<String, dynamic> buildBackupPayload({bool includeSecurity = false}) {
+    final map = <String, dynamic>{
+      'app': 'amar-ay-bay',
+      'version': 10,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'expenses': expenses.map((e) => e.toJson()).toList(),
+      'monthlyBudget': monthlyBudget,
+      'activeCurrency': tabCurrencies['home'] ?? 'BDT',
+      'activeTheme': activeTheme,
+      'activeColor': activeColor,
+      'activeLang': activeLang,
+      'savingsGoal': savingsGoal?.toJson(),
+      'savingsHistory': savingsHistory.map((s) => s.toJson()).toList(),
+      'sinkingFunds': sinkingFunds.map((f) => f.toJson()).toList(),
+      'dues': dues.map((d) => d.toJson()).toList(),
+      'dueProfiles': dueProfiles.map((p) => p.toJson()).toList(),
+      'sarToBdtRate': sarToBdtRate,
+      'assets': assets.map((a) => a.toJson()).toList(),
+      'ledgerAccounts': ledgerAccounts.map((a) => a.toJson()).toList(),
+      'ledgerTransactions': ledgerTransactions.map((t) => t.toJson()).toList(),
+      'tabCurrencies': tabCurrencies,
+      'recurringRules': recurringRules.map((r) => r.toJson()).toList(),
+      'categoryBudgets': categoryBudgets,
+    };
+    if (includeSecurity) {
+      map['pinHash'] = pinHash;
+      map['pinRecovery'] = pinRecovery;
+      map['biometricEnabled'] = biometricEnabled;
+      map['stealthMode'] = stealthMode;
+    }
+    return map;
+  }
+
+  bool importBackupJson(String jsonString) {
+    try {
+      final parsed = jsonDecode(jsonString);
+      if (parsed is! Map<String, dynamic>) return false;
+      _applyPayload(parsed, includeSecurity: false);
+      save();
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> exportAndShareBackup() async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/ay-bay-backup-${todayStr()}.json');
+    const encoder = JsonEncoder.withIndent('  ');
+    await file.writeAsString(encoder.convert(buildBackupPayload()));
+    await Share.shareXFiles([XFile(file.path)], text: 'আয়-ব্যয়ের হিসাব ব্যাকআপ (${todayStr()})');
+  }
+
+  void _applyPayload(Map<String, dynamic> p, {required bool includeSecurity}) {
+    int maxId = 1;
+    if (p['expenses'] is List) {
+      expenses = [];
+      for (final item in p['expenses']) {
+        if (item is Map<String, dynamic>) {
+          final e = ExpenseEntry.fromJson(item, maxId++);
+          if (e.amount > 0) {
+            expenses.add(e);
+            if (e.id >= maxId) maxId = e.id + 1;
+          }
+        }
+      }
+    }
+    if (p['monthlyBudget'] is num) monthlyBudget = (p['monthlyBudget'] as num).toDouble();
+    if (p['activeTheme'] is String) activeTheme = p['activeTheme'];
+    if (p['activeColor'] is String) activeColor = p['activeColor'];
+    if (p['activeLang'] is String) activeLang = p['activeLang'];
+    if (p['sarToBdtRate'] is num && (p['sarToBdtRate'] as num) > 0) {
+      sarToBdtRate = (p['sarToBdtRate'] as num).toDouble();
+    }
+    if (p['tabCurrencies'] is Map) {
+      final tc = Map<String, dynamic>.from(p['tabCurrencies']);
+      for (final k in ['home', 'dues', 'ledger', 'savings', 'assets']) {
+        if (tc[k] == 'BDT' || tc[k] == 'SAR') tabCurrencies[k] = tc[k];
+      }
+    } else if (p['activeCurrency'] == 'SAR' || p['activeCurrency'] == 'BDT') {
+      tabCurrencies['home'] = p['activeCurrency'];
+    }
+    if (p['savingsGoal'] is Map<String, dynamic>) {
+      final g = SavingsGoal.fromJson(p['savingsGoal']);
+      if (g.target > 0) savingsGoal = g;
+    }
+    if (p['savingsHistory'] is List) {
+      savingsHistory = [];
+      for (final item in p['savingsHistory']) {
+        if (item is Map<String, dynamic>) {
+          final s = SavingsTx.fromJson(item, maxId++);
+          if (s.amount > 0) savingsHistory.add(s);
+        }
+      }
+    }
+    if (p['sinkingFunds'] is List) {
+      sinkingFunds = [];
+      for (final item in p['sinkingFunds']) {
+        if (item is Map<String, dynamic>) {
+          final f = SinkingFund.fromJson(item, maxId++);
+          if (f.target > 0) sinkingFunds.add(f);
+        }
+      }
+    }
+    if (p['dueProfiles'] is List && (p['dueProfiles'] as List).isNotEmpty) {
+      dueProfiles = [];
+      for (final item in p['dueProfiles']) {
+        if (item is Map<String, dynamic>) dueProfiles.add(DueProfile.fromJson(item));
+      }
+      if (dueProfiles.isNotEmpty) activeDueProfileId = dueProfiles.first.id;
+    }
+    if (p['dues'] is List) {
+      dues = [];
+      for (final item in p['dues']) {
+        if (item is Map<String, dynamic>) {
+          final d = DueEntry.fromJson(item, maxId++);
+          if (d.amount > 0) dues.add(d);
+        }
+      }
+    }
+    if (p['assets'] is List) {
+      assets = [];
+      for (final item in p['assets']) {
+        if (item is Map<String, dynamic>) {
+          final a = AssetItem.fromJson(item, maxId++);
+          if (a.value > 0) assets.add(a);
+        }
+      }
+    }
+    if (p['ledgerAccounts'] is List) {
+      ledgerAccounts = [];
+      for (final item in p['ledgerAccounts']) {
+        if (item is Map<String, dynamic>) ledgerAccounts.add(LedgerAccount.fromJson(item));
+      }
+      activeLedgerAccId = ledgerAccounts.isNotEmpty ? ledgerAccounts.first.id : '';
+    }
+    if (p['ledgerTransactions'] is List) {
+      ledgerTransactions = [];
+      for (final item in p['ledgerTransactions']) {
+        if (item is Map<String, dynamic>) {
+          final tx = LedgerTx.fromJson(item, maxId++);
+          if (tx.amount > 0) ledgerTransactions.add(tx);
+        }
+      }
+    }
+    if (p['recurringRules'] is List) {
+      recurringRules = [];
+      for (final item in p['recurringRules']) {
+        if (item is Map<String, dynamic>) {
+          final r = RecurringRule.fromJson(item, maxId++);
+          if (r.amount > 0) recurringRules.add(r);
+        }
+      }
+    }
+    if (p['categoryBudgets'] is Map) {
+      categoryBudgets = {};
+      (p['categoryBudgets'] as Map).forEach((k, v) {
+        if (v is num && v > 0) categoryBudgets[k.toString()] = v.toDouble();
+      });
+    }
+    if (includeSecurity) {
+      pinHash = (p['pinHash'] ?? '').toString();
+      pinRecovery = (p['pinRecovery'] ?? '').toString();
+      biometricEnabled = p['biometricEnabled'] == true;
+      stealthMode = p['stealthMode'] == true;
+    }
+    _nextId = maxId + 1;
+  }
+}

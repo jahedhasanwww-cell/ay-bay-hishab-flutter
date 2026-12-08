@@ -1,0 +1,99 @@
+name: Build Ay-Bay Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android Platform Files
+        run: |
+          flutter create --platforms=android --org com.jahid.aybay --project-name ay_bay_hishab .
+
+      - name: Configure Android Label, Permissions & Biometric Activity
+        run: |
+          python3 - << 'PY'
+          import os, re
+
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              xml = f.read()
+
+          xml = re.sub(r'android:label="[^"]*"', 'android:label="আয়-ব্যয়ের হিসাব"', xml, count=1)
+
+          perms = [
+              '<uses-permission android:name="android.permission.INTERNET"/>',
+              '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>',
+              '<uses-permission android:name="android.permission.USE_FINGERPRINT"/>',
+              '<uses-permission android:name="android.permission.VIBRATE"/>',
+          ]
+          for p in perms:
+              if p not in xml:
+                  xml = xml.replace("<application", "    " + p + "\n    <application", 1)
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(xml)
+
+          # Switch MainActivity to FlutterFragmentActivity for local_auth fingerprint/Face ID
+          for root, _, files in os.walk("android/app/src/main/kotlin"):
+              for fn in files:
+                  if fn == "MainActivity.kt":
+                      kt_path = os.path.join(root, fn)
+                      with open(kt_path, "r", encoding="utf-8") as f:
+                          kt = f.read()
+                      kt = kt.replace(
+                          "import io.flutter.embedding.android.FlutterActivity",
+                          "import io.flutter.embedding.android.FlutterFragmentActivity"
+                      ).replace(": FlutterActivity()", ": FlutterFragmentActivity()")
+                      with open(kt_path, "w", encoding="utf-8") as f:
+                          f.write(kt)
+          print("AndroidManifest & MainActivity configured successfully.")
+          PY
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Generate Custom Wallet App Icon
+        run: dart run flutter_launcher_icons
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ay-bay-hishab-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: আয়-ব্যয়ের হিসাব v1.0.${{ github.run_number }}
+          body: "স্বয়ংক্রিয়ভাবে বিল্ড করা Android APK (Powered by জাহিদ)।"
+          files: build/app/outputs/flutter-apk/app-release.apk
