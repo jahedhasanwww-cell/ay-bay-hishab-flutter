@@ -44,8 +44,8 @@ jobs:
 
       - name: Build Release APK
         run: |
-          VER_NAME="1.5.${{ github.run_number }}"
-          VER_CODE=$((50 + ${{ github.run_number }}))
+          VER_NAME="1.6.${{ github.run_number }}"
+          VER_CODE=$((60 + ${{ github.run_number }}))
           echo "VER_NAME=$VER_NAME" >> $GITHUB_ENV
           flutter build apk --release --build-name="$VER_NAME" --build-number="$VER_CODE"
 
