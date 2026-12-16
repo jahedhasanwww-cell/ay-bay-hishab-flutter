@@ -1,3 +1,5 @@
+import glob
+import json
 import os
 import re
 import shutil
@@ -36,13 +38,40 @@ for root, _, files in os.walk("android/app/src/main/kotlin"):
             with open(kt_path, "w", encoding="utf-8") as f:
                 f.write(kt)
 
-# Optional google-services.json support (if placed in repo root or android/app/)
+# Locate google-services.json anywhere common (handles Chrome re-downloads like google-services (1).json too)
+gs_candidates = []
+for pattern in [
+    "google-services.json",
+    "google-services*.json",
+    "android/app/google-services.json",
+    "signing/google-services*.json",
+    "assets/google-services*.json",
+    "lib/google-services*.json",
+]:
+    for match in sorted(glob.glob(pattern)):
+        if os.path.isfile(match) and match not in gs_candidates:
+            gs_candidates.append(match)
+
 has_google_services = False
-if os.path.isfile("google-services.json"):
-    shutil.copy2("google-services.json", "android/app/google-services.json")
+if gs_candidates:
+    src_gs = gs_candidates[0]
+    dst_gs = "android/app/google-services.json"
+    if os.path.abspath(src_gs) != os.path.abspath(dst_gs):
+        shutil.copy2(src_gs, dst_gs)
     has_google_services = True
-elif os.path.isfile("android/app/google-services.json"):
-    has_google_services = True
+    print(f"Found google-services.json at: {src_gs} -> copied to {dst_gs}")
+    try:
+        with open(dst_gs, "r", encoding="utf-8") as f:
+            gs_data = json.load(f)
+        clients = gs_data.get("client", [])
+        for c in clients:
+            pkg = c.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+            oauth = c.get("oauth_client", [])
+            print(f"  Firebase client package: {pkg} | oauth_client count: {len(oauth)}")
+    except Exception as e:
+        print(f"  Warning parsing google-services.json: {e}")
+else:
+    print("No google-services.json found in repository; building with Dart FirebaseOptions fallback.")
 
 if has_google_services:
     settings_groovy = "android/settings.gradle"
@@ -51,24 +80,28 @@ if has_google_services:
         with open(settings_groovy, "r", encoding="utf-8") as f:
             s = f.read()
         if "com.google.gms.google-services" not in s:
-            s = s.replace(
-                'id "org.jetbrains.kotlin.android"',
-                'id "com.google.gms.google-services" version "4.4.2" apply false\n    id "org.jetbrains.kotlin.android"',
-                1,
+            s = re.sub(
+                r"""(id\s+["']org\.jetbrains\.kotlin\.android["'])""",
+                'id "com.google.gms.google-services" version "4.4.2" apply false\n    \\1',
+                s,
+                count=1,
             )
             with open(settings_groovy, "w", encoding="utf-8") as f:
                 f.write(s)
+            print("Injected google-services plugin into android/settings.gradle")
     elif os.path.isfile(settings_kts):
         with open(settings_kts, "r", encoding="utf-8") as f:
             s = f.read()
         if "com.google.gms.google-services" not in s:
-            s = s.replace(
-                'id("org.jetbrains.kotlin.android")',
-                'id("com.google.gms.google-services") version "4.4.2" apply false\n    id("org.jetbrains.kotlin.android")',
-                1,
+            s = re.sub(
+                r"""(id\(["']org\.jetbrains\.kotlin\.android["']\))""",
+                'id("com.google.gms.google-services") version "4.4.2" apply false\n    \\1',
+                s,
+                count=1,
             )
             with open(settings_kts, "w", encoding="utf-8") as f:
                 f.write(s)
+            print("Injected google-services plugin into android/settings.gradle.kts")
 
 # Configure minSdk 23 (required by firebase_auth v5), release signing keystore & optional google-services plugin
 ks_src = "signing/aybay-release.jks"
@@ -81,15 +114,16 @@ gradle_kts = "android/app/build.gradle.kts"
 if os.path.isfile(gradle_groovy):
     with open(gradle_groovy, "r", encoding="utf-8") as f:
         g = f.read()
-    # Set minSdk = 23 for firebase_auth v5
     g = re.sub(r"minSdk\s*=?\s*flutter\.minSdkVersion", "minSdk = 23", g)
     g = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23", g)
     if has_google_services and "com.google.gms.google-services" not in g:
-        g = g.replace(
-            'id "dev.flutter.flutter-gradle-plugin"',
-            'id "dev.flutter.flutter-gradle-plugin"\n    id "com.google.gms.google-services"',
-            1,
+        g = re.sub(
+            r"""(id\s+["']dev\.flutter\.flutter-gradle-plugin["'])""",
+            '\\1\n    id "com.google.gms.google-services"',
+            g,
+            count=1,
         )
+        print("Applied google-services plugin in android/app/build.gradle")
     if os.path.isfile(ks_src):
         signing_block = """    signingConfigs {
         release {
@@ -113,11 +147,13 @@ elif os.path.isfile(gradle_kts):
         g = f.read()
     g = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23", g)
     if has_google_services and "com.google.gms.google-services" not in g:
-        g = g.replace(
-            'id("dev.flutter.flutter-gradle-plugin")',
-            'id("dev.flutter.flutter-gradle-plugin")\n    id("com.google.gms.google-services")',
-            1,
+        g = re.sub(
+            r"""(id\(["']dev\.flutter\.flutter-gradle-plugin["']\))""",
+            '\\1\n    id("com.google.gms.google-services")',
+            g,
+            count=1,
         )
+        print("Applied google-services plugin in android/app/build.gradle.kts")
     if os.path.isfile(ks_src):
         signing_block = """    signingConfigs {
         create("release") {

@@ -9,9 +9,12 @@ class CloudSyncService extends ChangeNotifier {
   CloudSyncService._();
   static final CloudSyncService instance = CloudSyncService._();
 
+  static const String _webServerClientId =
+      '916558198797-09fr7lm48mn57as8rffi3eto75d2hia8.apps.googleusercontent.com';
+
   static const FirebaseOptions _fallbackOptions = FirebaseOptions(
-    apiKey: 'AIzaSyBXwTfSCJYUvB3ikWasH9pKH1upRhAptW8',
-    appId: '1:916558198797:web:8adac9cbbbb15f3245bd44',
+    apiKey: 'AIzaSyDWxknqOHXFIWeQDCW2qfDPovbmd-0KswU',
+    appId: '1:916558198797:android:14d41949569ee94245bd44',
     messagingSenderId: '916558198797',
     projectId: 'ay-bay-hishab-f0e3b',
     storageBucket: 'ay-bay-hishab-f0e3b.firebasestorage.app',
@@ -208,7 +211,7 @@ class CloudSyncService extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
-      final googleSignIn = GoogleSignIn(scopes: ['email', 'profile']);
+      final googleSignIn = GoogleSignIn(scopes: ['email', 'profile'], serverClientId: _webServerClientId);
       final account = await googleSignIn.signIn();
       if (account == null) {
         _busy = false;
@@ -228,8 +231,14 @@ class CloudSyncService extends ChangeNotifier {
       _busy = false;
       notifyListeners();
       final msg = e.toString();
-      if (msg.contains('ApiException: 10') || msg.contains('sign_in_failed')) {
-        return 'Google লগইন চালু করতে Firebase Console-এ SHA-1 যুক্ত করতে হবে। আপাতত নিচে ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে পারেন।';
+      if (msg.contains('ApiException: 12500')) {
+        return 'Firebase Console → Authentication → Google-এ Support Email সেট করা নেই (কোড: 12500)।';
+      }
+      if (msg.contains('ApiException: 10')) {
+        return 'SHA-1 বা google-services.json মিলছে না (কোড: 10)। Firebase Console-এ SHA-1 ও SHA-256 যুক্ত করে নতুন google-services.json ডাউনলোড করে রিপোতে দিন।';
+      }
+      if (msg.contains('ApiException: 7')) {
+        return 'ইন্টারনেট সংযোগ দুর্বল বা বন্ধ আছে (কোড: 7)।';
       }
       return 'Google লগইন ব্যর্থ হয়েছে: ${e.toString().split('\n').first}';
     }
