@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/finance_models.dart';
+import '../services/person_pdf_service.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
 import '../widgets/due_receipt_dialog.dart';
@@ -176,11 +177,29 @@ class PersonDueDetailScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            personName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  personName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: avatarColor.withAlpha(28),
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Text(
+                                  '#${store.ensurePersonSerial(personName)}',
+                                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: avatarColor),
+                                ),
+                              ),
+                            ],
                           ),
                           if (prof.phone.isNotEmpty)
                             Text(
@@ -514,6 +533,7 @@ class PersonDueDetailScreen extends StatelessWidget {
                     context,
                     store: store,
                     personName: personName,
+                    personSerial: store.ensurePersonSerial(personName),
                     isPayment: isPay,
                     dueType: dueType,
                     txAmount: txAmt,
@@ -523,6 +543,43 @@ class PersonDueDetailScreen extends StatelessWidget {
                     method: latest?.payment?.method ?? '',
                     note: latest?.payment?.note ?? latest?.due.note ?? '',
                   );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFF43F5E)),
+                title: const Text('PDF পাসবুক / স্টেটমেন্ট শেয়ার করুন', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text('প্রিন্ট বা হোয়াটসঅ্যাপে পাঠানোর জন্য প্রফেশনাল A4 PDF'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final prof = store.getPersonProfile(personName);
+                  final ordered = events.reversed.toList();
+                  final rows = ordered.map((ev) {
+                    final typeLabel = ev.isPayment
+                        ? (ev.dueType == 'payable' ? 'Payment Paid' : 'Payment Received')
+                        : (ev.dueType == 'payable' ? 'Loan (Payable)' : 'Loan (Receivable)');
+                    return PersonPdfRow(
+                      date: ev.date,
+                      type: typeLabel,
+                      amount: ev.amount,
+                      balance: ev.runningNet.abs(),
+                      isPayment: ev.isPayment,
+                    );
+                  }).toList();
+                  final ok = await PersonPdfService.exportAndShareStatement(
+                    store: store,
+                    personName: personName,
+                    serialNumber: store.ensurePersonSerial(personName),
+                    phone: prof.phone,
+                    totalLoan: totalLoan,
+                    totalPaid: totalPaid,
+                    netRemaining: netRem,
+                    rows: rows,
+                  );
+                  if (!ok && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('PDF তৈরি করতে সমস্যা হয়েছে।'), behavior: SnackBarBehavior.floating),
+                    );
+                  }
                 },
               ),
               ListTile(
@@ -588,7 +645,22 @@ class PersonDueDetailScreen extends StatelessWidget {
                 title: const Text('ধার মুছে ফেলুন', style: TextStyle(color: Colors.redAccent)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _confirmDelete(context, 'এই ধারটি মুছে ফেলবেন?', () => store.deleteDue(due.id));
+                  _confirmDelete(context, 'এই ধারটি মুছে ফেলবেন?', () {
+                    store.deleteDue(due.id);
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: const Text('ধার এন্ট্রি মুছে ফেলা হয়েছে'),
+                          behavior: SnackBarBehavior.floating,
+                          duration: const Duration(seconds: 5),
+                          action: SnackBarAction(
+                            label: '↩️ ফিরিয়ে আনুন',
+                            onPressed: () => store.restoreDue(due),
+                          ),
+                        ),
+                      );
+                  });
                 },
               ),
             ],
@@ -601,6 +673,9 @@ class PersonDueDetailScreen extends StatelessWidget {
   void _showAddOrEditLoanSheet(BuildContext context, {DueEntry? existing, String prefillType = 'receivable'}) {
     String type = existing?.type ?? prefillType;
     String date = existing?.date ?? store.todayStr();
+    String dueDate = existing?.dueDate ?? '';
+    bool syncToWallet = false;
+    String wallet = 'ক্যাশ';
     final amtCtrl = TextEditingController(text: existing != null ? existing.amount.toString() : '');
     final noteCtrl = TextEditingController(text: existing?.note ?? '');
 
@@ -610,7 +685,7 @@ class PersonDueDetailScreen extends StatelessWidget {
       useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Padding(
+        builder: (ctx, setS) => SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -641,38 +716,99 @@ class PersonDueDetailScreen extends StatelessWidget {
                 decoration: const InputDecoration(labelText: 'নোট (ঐচ্ছিক)', border: OutlineInputBorder(), isDense: true),
               ),
               const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate: DateTime.tryParse(date) ?? DateTime.now(),
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2035),
-                  );
-                  if (picked != null) {
-                    setS(() => date = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
-                  }
-                },
-                icon: const Icon(Icons.calendar_today, size: 16),
-                label: Text('তারিখ: $date'),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: DateTime.tryParse(date) ?? DateTime.now(),
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2035),
+                        );
+                        if (picked != null) {
+                          setS(() => date = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+                        }
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 15),
+                      label: Text(date, style: const TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: DateTime.tryParse(dueDate) ?? DateTime.now().add(const Duration(days: 7)),
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2035),
+                        );
+                        if (picked != null) {
+                          setS(() => dueDate = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+                        }
+                      },
+                      icon: const Icon(Icons.event_available_rounded, size: 15),
+                      label: Text(
+                        dueDate.isEmpty ? 'পরিশোধ তারিখ' : dueDate,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
+              if (existing == null) ...[
+                const SizedBox(height: 6),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('ওয়ালেটে অটো হিসাব রাখুন', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    type == 'payable' ? 'ওয়ালেটে আয় হিসেবে যোগ হবে' : 'ওয়ালেট থেকে খরচ হিসেবে বিয়োগ হবে',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  value: syncToWallet,
+                  onChanged: (v) => setS(() => syncToWallet = v),
+                ),
+                if (syncToWallet) ...[
+                  DropdownButtonFormField<String>(
+                    value: wallet,
+                    decoration: const InputDecoration(labelText: 'ওয়ালেট নির্বাচন', border: OutlineInputBorder(), isDense: true),
+                    items: store.wallets.map((w) => DropdownMenuItem(value: w, child: Text(w))).toList(),
+                    onChanged: (v) => setS(() => wallet = v ?? 'ক্যাশ'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ],
+              const SizedBox(height: 10),
               FilledButton(
                 onPressed: () {
                   final a = double.tryParse(amtCtrl.text.trim()) ?? 0;
                   if (a <= 0) return;
                   if (existing != null) {
-                    store.updateDue(existing.copyWith(type: type, amount: a, note: noteCtrl.text.trim(), date: date));
+                    store.updateDue(existing.copyWith(type: type, amount: a, note: noteCtrl.text.trim(), date: date, dueDate: dueDate));
                     Navigator.pop(ctx);
                   } else {
                     final prevNet = store.personNetRemaining(personName);
-                    store.addDue(type: type, person: personName, amount: a, note: noteCtrl.text.trim(), date: date);
+                    store.addDue(
+                      type: type,
+                      person: personName,
+                      amount: a,
+                      note: noteCtrl.text.trim(),
+                      date: date,
+                      dueDate: dueDate,
+                      syncToWallet: syncToWallet,
+                      wallet: wallet,
+                    );
                     final curNet = store.personNetRemaining(personName);
                     Navigator.pop(ctx);
                     showDueReceiptDialog(
                       context,
                       store: store,
                       personName: personName,
+                      personSerial: store.ensurePersonSerial(personName),
                       isPayment: false,
                       dueType: type,
                       txAmount: a,
@@ -697,6 +833,7 @@ class PersonDueDetailScreen extends StatelessWidget {
     final noteCtrl = TextEditingController();
     String method = 'নগদ';
     String date = store.todayStr();
+    bool syncToWallet = false;
 
     showModalBottomSheet(
       context: context,
@@ -704,7 +841,7 @@ class PersonDueDetailScreen extends StatelessWidget {
       useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Padding(
+        builder: (ctx, setS) => SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -712,9 +849,9 @@ class PersonDueDetailScreen extends StatelessWidget {
             children: [
               Text('$personName — পরিশোধ লিখুন', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(height: 4),
-              Text(
+              const Text(
                 'আংশিক বা সম্পূর্ণ যতটুকু পরিশোধ হয়েছে লিখুন — তালিকায় আলাদা এন্ট্রি হিসেবে যোগ হবে।',
-                style: const TextStyle(fontSize: 11.5, color: Colors.grey),
+                style: TextStyle(fontSize: 11.5, color: Colors.grey),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -752,19 +889,40 @@ class PersonDueDetailScreen extends StatelessWidget {
                 icon: const Icon(Icons.calendar_today, size: 16),
                 label: Text('তারিখ: $date'),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 6),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('ওয়ালেটে অটো হিসাব রাখুন', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  type == 'payable' ? 'নির্বাচিত মাধ্যম থেকে খরচ হিসেবে বিয়োগ হবে' : 'নির্বাচিত মাধ্যমে আয় হিসেবে যোগ হবে',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                value: syncToWallet,
+                onChanged: (v) => setS(() => syncToWallet = v),
+              ),
+              const SizedBox(height: 10),
               FilledButton(
                 onPressed: () {
                   final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
                   if (amt <= 0) return;
                   final prevNet = store.personNetRemaining(personName);
-                  store.payPersonTotalFifo(personName, type, amt, method, noteCtrl.text.trim(), date: date);
+                  store.payPersonTotalFifo(
+                    personName,
+                    type,
+                    amt,
+                    method,
+                    noteCtrl.text.trim(),
+                    date: date,
+                    syncToWallet: syncToWallet,
+                  );
                   final curNet = store.personNetRemaining(personName);
                   Navigator.pop(ctx);
                   showDueReceiptDialog(
                     context,
                     store: store,
                     personName: personName,
+                    personSerial: store.ensurePersonSerial(personName),
                     isPayment: true,
                     dueType: type,
                     txAmount: amt,

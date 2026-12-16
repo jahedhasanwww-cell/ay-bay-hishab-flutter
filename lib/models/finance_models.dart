@@ -3,7 +3,7 @@ class ExpenseEntry {
   final String name;
   final double amount;
   final String category;
-  final String type; // 'expense' | 'income'
+  final String type; // 'expense' | 'income' | 'transfer'
   final String date; // YYYY-MM-DD
   final String wallet; // 'ক্যাশ' | 'বিকাশ' | 'নগদ' | 'ব্যাংক'
   final String receiptBase64;
@@ -60,7 +60,7 @@ class ExpenseEntry {
           ? (j['amount'] as num).toDouble()
           : double.tryParse('${j['amount']}') ?? 0,
       category: (j['category'] ?? 'অন্যান্য').toString(),
-      type: j['type'] == 'income' ? 'income' : 'expense',
+      type: j['type'] == 'income' ? 'income' : (j['type'] == 'transfer' ? 'transfer' : 'expense'),
       date: (j['date'] ?? '').toString().isNotEmpty
           ? (j['date']).toString().substring(0, (j['date'].toString().length >= 10) ? 10 : j['date'].toString().length)
           : _todayStr(),
@@ -101,14 +101,22 @@ class DuePayment {
 class DueProfile {
   final String id;
   final String name;
+  final String currency; // '' | 'BDT' | 'SAR'
 
-  const DueProfile({required this.id, required this.name});
+  const DueProfile({required this.id, required this.name, this.currency = ''});
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+  DueProfile copyWith({String? name, String? currency}) => DueProfile(
+        id: id,
+        name: name ?? this.name,
+        currency: currency ?? this.currency,
+      );
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'currency': currency};
 
   factory DueProfile.fromJson(Map<String, dynamic> j) => DueProfile(
         id: (j['id'] ?? 'personal').toString(),
         name: (j['name'] ?? 'পার্সোনাল ধার').toString(),
+        currency: (j['currency'] ?? '').toString(),
       );
 }
 
@@ -437,22 +445,26 @@ class PersonProfile {
   final String name;
   final String phone;
   final String photoBase64;
+  final int serialNumber;
 
   const PersonProfile({
     required this.name,
     this.phone = '',
     this.photoBase64 = '',
+    this.serialNumber = 0,
   });
 
   PersonProfile copyWith({
     String? name,
     String? phone,
     String? photoBase64,
+    int? serialNumber,
   }) {
     return PersonProfile(
       name: name ?? this.name,
       phone: phone ?? this.phone,
       photoBase64: photoBase64 ?? this.photoBase64,
+      serialNumber: serialNumber ?? this.serialNumber,
     );
   }
 
@@ -460,12 +472,14 @@ class PersonProfile {
         'name': name,
         'phone': phone,
         'photoBase64': photoBase64,
+        'serialNumber': serialNumber,
       };
 
   factory PersonProfile.fromJson(Map<String, dynamic> j) => PersonProfile(
         name: (j['name'] ?? '').toString().trim(),
         phone: (j['phone'] ?? '').toString().trim(),
         photoBase64: (j['photoBase64'] ?? '').toString(),
+        serialNumber: (j['serialNumber'] is num) ? (j['serialNumber'] as num).toInt() : 0,
       );
 }
 

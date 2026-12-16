@@ -25,7 +25,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
       builder: (context, _) {
         final store = widget.store;
         final filtered = store.filteredMonthExpenses.where((e) {
-          if (_typeFilter == 'expense' && e.type == 'income') return false;
+          if (_typeFilter == 'expense' && e.type != 'expense') return false;
           if (_typeFilter == 'income' && e.type != 'income') return false;
           if (_query.isNotEmpty) {
             final q = _query.toLowerCase();
@@ -37,7 +37,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
         }).toList();
 
         final Map<String, double> byCat = {};
-        for (final e in filtered.where((x) => x.type != 'income')) {
+        for (final e in filtered.where((x) => x.type == 'expense')) {
           byCat[e.category] = (byCat[e.category] ?? 0) + e.amount;
         }
         final chartEntries = byCat.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
@@ -161,6 +161,10 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
   Widget _row(BuildContext context, AppStore store, ExpenseEntry entry) {
     final isInc = entry.type == 'income';
+    final isTransfer = entry.type == 'transfer';
+    final color = isTransfer
+        ? const Color(0xFF0EA5E9)
+        : (isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E));
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Dismissible(
@@ -187,12 +191,27 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
           decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(18)),
           child: const Icon(Icons.delete_outline, color: Colors.white),
         ),
-        onDismissed: (_) => store.deleteExpense(entry.id),
+        onDismissed: (_) {
+          store.deleteExpense(entry.id);
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('"${entry.name}" মুছে ফেলা হয়েছে'),
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 5),
+                action: SnackBarAction(
+                  label: '↩️ ফিরিয়ে আনুন',
+                  onPressed: () => store.restoreExpense(entry),
+                ),
+              ),
+            );
+        },
         child: GlassCard(
           themeMode: store.activeTheme,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           borderRadius: 18,
-          onTap: () => showAddEntryBottomSheet(context, store, existing: entry),
+          onTap: isTransfer ? null : () => showAddEntryBottomSheet(context, store, existing: entry),
           child: Row(
             children: [
               Expanded(
@@ -201,18 +220,22 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                   children: [
                     Text(entry.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                     const SizedBox(height: 2),
-                    Text('${entry.category} • ${entry.wallet} • ${entry.date}', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    Text(
+                      isTransfer
+                          ? '${entry.category} → ${entry.wallet} • ${entry.date}'
+                          : '${entry.category} • ${entry.wallet} • ${entry.date}',
+                      style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    ),
                   ],
                 ),
               ),
               Directionality(
                 textDirection: TextDirection.ltr,
                 child: Text(
-                  '${isInc ? '+' : '-'}${store.formatAmount(entry.amount)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E),
-                  ),
+                  isTransfer
+                      ? '⇄ ${store.formatAmount(entry.amount)}'
+                      : '${isInc ? '+' : '-'}${store.formatAmount(entry.amount)}',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: color),
                 ),
               ),
             ],

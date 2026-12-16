@@ -1,7 +1,7 @@
 name: ay_bay_hishab
 description: আয়-ব্যয়ের হিসাব — প্রফেশনাল নেটিভ ফ্লাটার ফিন্যান্স অ্যাপ (Powered by জাহিদ)
 publish_to: 'none'
-version: 1.3.0+30
+version: 1.5.0+50
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -28,6 +28,8 @@ dependencies:
   google_sign_in: ^6.2.1
   image: ^4.3.0
   url_launcher: ^6.3.1
+  excel: ^4.0.6
+  pdf: ^3.11.1
 
 dev_dependencies:
   flutter_test:

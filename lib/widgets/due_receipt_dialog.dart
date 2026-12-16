@@ -14,13 +14,20 @@ Future<void> showDueReceiptDialog(
   required AppStore store,
   required String personName,
   required bool isPayment,
-  required String dueType, // 'receivable' | 'payable'
+  required String dueType, // 'receivable' | 'payable' | 'deposit' | 'withdraw'
   required double txAmount,
   required double previousNet,
   required double currentNet,
   required String date,
   String method = '',
   String note = '',
+  String section = 'dues',
+  int? personSerial,
+  String? customHeaderSubtitle,
+  String? customBadgeText,
+  String? customTxLabel,
+  String? customPrevLabel,
+  String? customBalanceLabel,
 }) {
   return showDialog(
     context: context,
@@ -35,6 +42,13 @@ Future<void> showDueReceiptDialog(
       date: date,
       method: method,
       note: note,
+      section: section,
+      personSerial: personSerial,
+      customHeaderSubtitle: customHeaderSubtitle,
+      customBadgeText: customBadgeText,
+      customTxLabel: customTxLabel,
+      customPrevLabel: customPrevLabel,
+      customBalanceLabel: customBalanceLabel,
     ),
   );
 }
@@ -50,6 +64,13 @@ class _DueReceiptDialog extends StatefulWidget {
   final String date;
   final String method;
   final String note;
+  final String section;
+  final int? personSerial;
+  final String? customHeaderSubtitle;
+  final String? customBadgeText;
+  final String? customTxLabel;
+  final String? customPrevLabel;
+  final String? customBalanceLabel;
 
   const _DueReceiptDialog({
     required this.store,
@@ -62,6 +83,13 @@ class _DueReceiptDialog extends StatefulWidget {
     required this.date,
     required this.method,
     required this.note,
+    required this.section,
+    this.personSerial,
+    this.customHeaderSubtitle,
+    this.customBadgeText,
+    this.customTxLabel,
+    this.customPrevLabel,
+    this.customBalanceLabel,
   });
 
   @override
@@ -100,8 +128,8 @@ class _DueReceiptDialogState extends State<_DueReceiptDialog> {
       await file.writeAsBytes(jpgBytes);
 
       final store = widget.store;
-      final curRemText = store.formatAmount(widget.currentNet.abs(), section: 'dues');
-      final txText = store.formatAmount(widget.txAmount, section: 'dues');
+      final curRemText = store.formatAmount(widget.currentNet.abs(), section: widget.section);
+      final txText = store.formatAmount(widget.txAmount, section: widget.section);
       final caption = widget.isPayment
           ? '${widget.personName} — পরিশোধ: $txText | বর্তমান বাকি: $curRemText'
           : '${widget.personName} — নতুন ধার: $txText | বর্তমান বাকি: $curRemText';
@@ -162,9 +190,9 @@ class _DueReceiptDialogState extends State<_DueReceiptDialog> {
         : (isPayable ? const Color(0xFFE11D48) : const Color(0xFFD97706));
 
     // একক মুদ্রায় (রিয়াল হলে শুধু রিয়াল, টাকা হলে শুধু টাকা — কোনো কনভার্টেড বাংলা টাকা নয়)
-    final String txAmountText = store.formatAmount(widget.txAmount, section: 'dues');
-    final String prevRemText = store.formatAmount(widget.previousNet.abs(), section: 'dues');
-    final String curRemText = store.formatAmount(widget.currentNet.abs(), section: 'dues');
+    final String txAmountText = store.formatAmount(widget.txAmount, section: widget.section);
+    final String prevRemText = store.formatAmount(widget.previousNet.abs(), section: widget.section);
+    final String curRemText = store.formatAmount(widget.currentNet.abs(), section: widget.section);
 
     final String remStatusLabel = widget.currentNet > 0.005
         ? 'বর্তমান মোট বাকি (পাওনা)'
@@ -225,16 +253,16 @@ class _DueReceiptDialogState extends State<_DueReceiptDialog> {
                             ),
                           ),
                           const SizedBox(width: 11),
-                          const Expanded(
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
+                                const Text(
                                   'আয়-ব্যয়ের হিসাব',
                                   style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
                                 ),
                                 Text(
-                                  'ডিজিটাল লেনদেন রসিদ',
+                                  widget.customHeaderSubtitle ?? 'ডিজিটাল লেনদেন রসিদ',
                                   style: TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w500),
                                 ),
                               ],
@@ -247,7 +275,7 @@ class _DueReceiptDialogState extends State<_DueReceiptDialog> {
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
-                              isPayment ? '✓ পরিশোধ' : '+ নতুন ধার',
+                              widget.customBadgeText ?? (isPayment ? '✓ পরিশোধ' : '+ নতুন ধার'),
                               style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
                             ),
                           ),
@@ -275,15 +303,39 @@ class _DueReceiptDialogState extends State<_DueReceiptDialog> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      widget.personName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Color(0xFF0F172A),
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            widget.personName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Color(0xFF0F172A),
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        if ((widget.personSerial ?? 0) > 0) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFE2E8F0),
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              '#${widget.personSerial}',
+                                              style: const TextStyle(
+                                                color: Color(0xFF334155),
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                     if (profile.phone.isNotEmpty)
                                       Text(
@@ -330,9 +382,10 @@ class _DueReceiptDialogState extends State<_DueReceiptDialog> {
                             child: Column(
                               children: [
                                 Text(
-                                  isPayment
-                                      ? 'সর্বশেষ লেনদেন (পরিশোধ করা হয়েছে)'
-                                      : (isPayable ? 'সর্বশেষ লেনদেন (নতুন দেনা)' : 'সর্বশেষ লেনদেন (নতুন ধার)'),
+                                  widget.customTxLabel ??
+                                      (isPayment
+                                          ? 'সর্বশেষ লেনদেন (পরিশোধ করা হয়েছে)'
+                                          : (isPayable ? 'সর্বশেষ লেনদেন (নতুন দেনা)' : 'সর্বশেষ লেনদেন (নতুন ধার)')),
                                   style: TextStyle(
                                     color: statusColor,
                                     fontSize: 11.5,
@@ -383,7 +436,7 @@ class _DueReceiptDialogState extends State<_DueReceiptDialog> {
                             ),
                             child: Column(
                               children: [
-                                _summaryRow('পূর্বের বাকি', prevRemText, const Color(0xFF334155)),
+                                _summaryRow(widget.customPrevLabel ?? 'পূর্বের বাকি', prevRemText, const Color(0xFF334155)),
                                 const SizedBox(height: 7),
                                 _summaryRow(
                                   isPayment ? 'সর্বশেষ পরিশোধ' : 'সর্বশেষ ধার যোগ',
@@ -406,7 +459,7 @@ class _DueReceiptDialogState extends State<_DueReceiptDialog> {
                                     children: [
                                       Expanded(
                                         child: Text(
-                                          remStatusLabel,
+                                          widget.customBalanceLabel ?? remStatusLabel,
                                           style: const TextStyle(
                                             color: Colors.white70,
                                             fontSize: 11.5,

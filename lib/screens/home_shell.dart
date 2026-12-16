@@ -24,6 +24,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tabIndex = 0;
   bool _privacyHide = false;
+  DateTime? _lastBackPressed;
 
   @override
   void initState() {
@@ -235,6 +236,31 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ],
       );
     }
-    return scaffold;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_tabIndex != 0) {
+          setState(() => _tabIndex = 0);
+          return;
+        }
+        final now = DateTime.now();
+        if (_lastBackPressed == null || now.difference(_lastBackPressed!) > const Duration(seconds: 2)) {
+          _lastBackPressed = now;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                content: Text('অ্যাপ থেকে বের হতে আবার ব্যাক চাপুন'),
+                duration: Duration(seconds: 2),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+        } else {
+          SystemNavigator.pop();
+        }
+      },
+      child: scaffold,
+    );
   }
 }

@@ -90,6 +90,17 @@ class AppStore extends ChangeNotifier {
   final List<String> wallets = const ['ক্যাশ', 'বিকাশ', 'নগদ', 'ব্যাংক'];
 
   int _nextId = 1;
+  int _nextPersonSerial = 101;
+  int localUpdatedAtMs = 0;
+
+  int _genId() {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs > _nextId) {
+      _nextId = nowMs + 1;
+      return nowMs;
+    }
+    return _nextId++;
+  }
 
   String todayStr() {
     final now = DateTime.now();
@@ -124,6 +135,9 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> save({bool syncCloud = true}) async {
+    if (syncCloud) {
+      localUpdatedAtMs = DateTime.now().millisecondsSinceEpoch;
+    }
     final prefs = await SharedPreferences.getInstance();
     final map = buildBackupPayload(includeSecurity: true);
     await prefs.setString(_storageKey, jsonEncode(map));
@@ -190,7 +204,7 @@ class AppStore extends ChangeNotifier {
       .fold(0.0, (s, e) => s + e.amount);
 
   double get filteredExpense => filteredMonthExpenses
-      .where((e) => e.type != 'income')
+      .where((e) => e.type == 'expense')
       .fold(0.0, (s, e) => s + e.amount);
 
   double get filteredNetCash => filteredIncome - filteredExpense;
@@ -198,8 +212,15 @@ class AppStore extends ChangeNotifier {
   Map<String, double> get filteredWalletBalances {
     final map = {'ক্যাশ': 0.0, 'বিকাশ': 0.0, 'নগদ': 0.0, 'ব্যাংক': 0.0};
     for (final e in filteredMonthExpenses) {
-      final w = map.containsKey(e.wallet) ? e.wallet : 'ক্যাশ';
-      map[w] = (map[w] ?? 0) + (e.type == 'income' ? e.amount : -e.amount);
+      if (e.type == 'transfer') {
+        final src = map.containsKey(e.category) ? e.category : 'ক্যাশ';
+        final dst = map.containsKey(e.wallet) ? e.wallet : 'ক্যাশ';
+        map[src] = (map[src] ?? 0) - e.amount;
+        map[dst] = (map[dst] ?? 0) + e.amount;
+      } else {
+        final w = map.containsKey(e.wallet) ? e.wallet : 'ক্যাশ';
+        map[w] = (map[w] ?? 0) + (e.type == 'income' ? e.amount : -e.amount);
+      }
     }
     return map;
   }
@@ -207,7 +228,26 @@ class AppStore extends ChangeNotifier {
   // =========================================================================
   // LTR-SAFE CURRENCY FORMATTING (NEVER FLIPS RIYAL TO THE RIGHT)
   // =========================================================================
-  String currencyCode(String section) => tabCurrencies[section] ?? 'BDT';
+  String get activeDueCurrency {
+    for (final p in dueProfiles) {
+      if (p.id == activeDueProfileId && (p.currency == 'BDT' || p.currency == 'SAR')) {
+        return p.currency;
+      }
+    }
+    return tabCurrencies['dues'] ?? 'BDT';
+  }
+
+  void setDueProfileCurrency(String profileId, String code) {
+    dueProfiles = dueProfiles.map((p) => p.id == profileId ? p.copyWith(currency: code) : p).toList();
+    HapticFeedback.selectionClick();
+    save();
+    notifyListeners();
+  }
+
+  String currencyCode(String section) {
+    if (section == 'dues') return activeDueCurrency;
+    return tabCurrencies[section] ?? 'BDT';
+  }
 
   String currencySymbol(String section) => currencyCode(section) == 'SAR' ? '﷼' : '৳';
 
@@ -239,7 +279,7 @@ class AppStore extends ChangeNotifier {
       .fold(0.0, (s, e) => s + e.amount);
 
   double get totalExpense => expenses
-      .where((e) => e.type != 'income')
+      .where((e) => e.type == 'expense')
       .fold(0.0, (s, e) => s + e.amount);
 
   double get netCashBalance => totalIncome - totalExpense;
@@ -247,7 +287,7 @@ class AppStore extends ChangeNotifier {
   double get currentMonthExpense {
     final ym = selectedMonth == 'all' ? currentMonthKey() : selectedMonth;
     return expenses
-        .where((e) => e.type != 'income' && e.date.startsWith(ym))
+        .where((e) => e.type == 'expense' && e.date.startsWith(ym))
         .fold(0.0, (s, e) => s + e.amount);
   }
 
@@ -287,7 +327,7 @@ class AppStore extends ChangeNotifier {
     final ym = selectedMonth == 'all' ? currentMonthKey() : selectedMonth;
     final Map<String, double> spent = {};
     for (final e in expenses) {
-      if (e.type != 'income' && e.date.startsWith(ym)) {
+      if (e.type == 'expense' && e.date.startsWith(ym)) {
         spent[e.category] = (spent[e.category] ?? 0) + e.amount;
       }
     }
@@ -429,7 +469,7 @@ class AppStore extends ChangeNotifier {
       expenses.insert(
         0,
         ExpenseEntry(
-          id: _nextId++,
+          id: _genId(),
           name: name,
           amount: amount,
           category: category,
@@ -477,6 +517,43 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void restoreExpense(ExpenseEntry entry) {
+    if (expenses.any((e) => e.id == entry.id)) return;
+    expenses.insert(0, entry);
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void transferBetweenWallets({
+    required String fromWallet,
+    required String toWallet,
+    required double amount,
+    required String date,
+    String note = '',
+  }) {
+    if (amount <= 0 || fromWallet == toWallet) return;
+    final cleanNote = note.trim();
+    final title = cleanNote.isNotEmpty
+        ? 'ট্রান্সফার: $fromWallet → $toWallet ($cleanNote)'
+        : 'ট্রান্সফার: $fromWallet → $toWallet';
+    expenses.insert(
+      0,
+      ExpenseEntry(
+        id: _genId(),
+        name: title,
+        amount: amount,
+        category: fromWallet,
+        type: 'transfer',
+        date: date,
+        wallet: toWallet,
+      ),
+    );
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
   void deleteRecurringRule(int id) {
     recurringRules.removeWhere((r) => r.id == id);
     save();
@@ -494,7 +571,7 @@ class AppStore extends ChangeNotifier {
         expenses.insert(
           0,
           ExpenseEntry(
-            id: _nextId++,
+            id: _genId(),
             name: '${rule.name} (মাসিক)',
             amount: rule.amount,
             category: rule.category,
@@ -536,6 +613,13 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _walletForPaymentMethod(String method) {
+    if (method == 'বিকাশ') return 'বিকাশ';
+    if (method == 'নগদ (অ্যাপ)') return 'নগদ';
+    if (method == 'ব্যাংক') return 'ব্যাংক';
+    return 'ক্যাশ';
+  }
+
   void addDue({
     required String type,
     required String person,
@@ -543,13 +627,17 @@ class AppStore extends ChangeNotifier {
     String note = '',
     required String date,
     String dueDate = '',
+    bool syncToWallet = false,
+    String wallet = 'ক্যাশ',
   }) {
+    final cleanPerson = person.trim();
+    ensurePersonSerial(cleanPerson);
     dues.insert(
       0,
       DueEntry(
-        id: _nextId++,
+        id: _genId(),
         type: type,
-        person: person.trim(),
+        person: cleanPerson,
         amount: amount,
         note: note.trim(),
         date: date,
@@ -557,6 +645,21 @@ class AppStore extends ChangeNotifier {
         profileId: activeDueProfileId,
       ),
     );
+    if (syncToWallet && amount > 0) {
+      final isPayable = type == 'payable';
+      expenses.insert(
+        0,
+        ExpenseEntry(
+          id: _genId(),
+          name: isPayable ? 'ধার নেওয়া: $cleanPerson' : 'ধার দেওয়া: $cleanPerson',
+          amount: amount,
+          category: 'ধার-দেনা',
+          type: isPayable ? 'income' : 'expense',
+          date: date,
+          wallet: wallets.contains(wallet) ? wallet : 'ক্যাশ',
+        ),
+      );
+    }
     HapticFeedback.lightImpact();
     save();
     notifyListeners();
@@ -574,6 +677,14 @@ class AppStore extends ChangeNotifier {
   void deleteDue(int id) {
     dues.removeWhere((d) => d.id == id);
     HapticFeedback.mediumImpact();
+    save();
+    notifyListeners();
+  }
+
+  void restoreDue(DueEntry entry) {
+    if (dues.any((d) => d.id == entry.id)) return;
+    dues.insert(0, entry);
+    HapticFeedback.lightImpact();
     save();
     notifyListeners();
   }
@@ -622,7 +733,15 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void payPersonTotalFifo(String personName, String type, double payAmt, String method, String note, {String? date}) {
+  void payPersonTotalFifo(
+    String personName,
+    String type,
+    double payAmt,
+    String method,
+    String note, {
+    String? date,
+    bool syncToWallet = false,
+  }) {
     final targetLower = personName.trim().toLowerCase();
     final today = (date != null && date.isNotEmpty) ? date : todayStr();
     final matching = dues
@@ -649,6 +768,21 @@ class AppStore extends ChangeNotifier {
         return d.copyWith(paid: fully, paidAmount: fully ? d.amount : newPaid, payments: pays);
       }).toList();
     }
+    if (syncToWallet && payAmt > 0) {
+      final isPayable = type == 'payable';
+      expenses.insert(
+        0,
+        ExpenseEntry(
+          id: _genId(),
+          name: isPayable ? 'দেনা পরিশোধ: ${personName.trim()}' : 'ধার ফেরত: ${personName.trim()}',
+          amount: payAmt,
+          category: 'ধার-দেনা',
+          type: isPayable ? 'expense' : 'income',
+          date: today,
+          wallet: _walletForPaymentMethod(method),
+        ),
+      );
+    }
     HapticFeedback.lightImpact();
     save();
     notifyListeners();
@@ -658,6 +792,44 @@ class AppStore extends ChangeNotifier {
   PersonProfile getPersonProfile(String personName) {
     final key = personName.trim().toLowerCase();
     return personProfiles[key] ?? PersonProfile(name: personName.trim());
+  }
+
+  int ensurePersonSerial(String personName) {
+    final clean = personName.trim();
+    if (clean.isEmpty) return 0;
+    final key = clean.toLowerCase();
+    final existing = personProfiles[key];
+    if (existing != null && existing.serialNumber > 0) {
+      return existing.serialNumber;
+    }
+    final assigned = _nextPersonSerial++;
+    personProfiles[key] = (existing ?? PersonProfile(name: clean)).copyWith(
+      name: clean,
+      serialNumber: assigned,
+    );
+    return assigned;
+  }
+
+  void _ensureAllPersonSerials() {
+    int maxSer = 100;
+    for (final prof in personProfiles.values) {
+      if (prof.serialNumber > maxSer) maxSer = prof.serialNumber;
+    }
+    _nextPersonSerial = maxSer + 1;
+    // পুরনো থেকে নতুন ধার অনুযায়ী সবাইকে স্থায়ী সিরিয়াল নম্বর দেওয়া
+    final ordered = [...dues]..sort((a, b) => a.date.compareTo(b.date));
+    for (final d in ordered) {
+      final clean = d.person.trim();
+      if (clean.isEmpty) continue;
+      final key = clean.toLowerCase();
+      final existing = personProfiles[key];
+      if (existing == null || existing.serialNumber <= 0) {
+        personProfiles[key] = (existing ?? PersonProfile(name: clean)).copyWith(
+          name: clean,
+          serialNumber: _nextPersonSerial++,
+        );
+      }
+    }
   }
 
   void updatePersonProfile(String personName, {String? phone, String? photoBase64}) {
@@ -717,7 +889,7 @@ class AppStore extends ChangeNotifier {
     ledgerTransactions.insert(
       0,
       LedgerTx(
-        id: _nextId++,
+        id: _genId(),
         accountId: activeLedgerAccId,
         type: type,
         amount: amount,
@@ -754,7 +926,7 @@ class AppStore extends ChangeNotifier {
   void addSavingsTx(String type, double amount, String note, String category, String date) {
     savingsHistory.insert(
       0,
-      SavingsTx(id: _nextId++, type: type, amount: amount, note: note.trim(), category: category, date: date),
+      SavingsTx(id: _genId(), type: type, amount: amount, note: note.trim(), category: category, date: date),
     );
     HapticFeedback.lightImpact();
     save();
@@ -798,7 +970,7 @@ class AppStore extends ChangeNotifier {
   void addAsset(String type, String name, double value, String qty, String date) {
     assets.insert(
       0,
-      AssetItem(id: _nextId++, type: type, name: name.trim(), value: value, qty: qty.trim(), date: date),
+      AssetItem(id: _genId(), type: type, name: name.trim(), value: value, qty: qty.trim(), date: date),
     );
     HapticFeedback.lightImpact();
     save();
@@ -942,6 +1114,7 @@ class AppStore extends ChangeNotifier {
       'app': 'amar-ay-bay',
       'version': 10,
       'exportedAt': DateTime.now().toIso8601String(),
+      'localUpdatedAtMs': localUpdatedAtMs,
       'expenses': expenses.map((e) => e.toJson()).toList(),
       'monthlyBudget': monthlyBudget,
       'activeCurrency': tabCurrencies['home'] ?? 'BDT',
@@ -1010,6 +1183,7 @@ class AppStore extends ChangeNotifier {
         }
       }
     }
+    if (p['localUpdatedAtMs'] is num) localUpdatedAtMs = (p['localUpdatedAtMs'] as num).toInt();
     if (p['monthlyBudget'] is num) monthlyBudget = (p['monthlyBudget'] as num).toDouble();
     if (p['activeTheme'] is String) activeTheme = normalizeThemeMode(p['activeTheme']);
     if (p['activeColor'] is String) activeColor = accentPresetFor(p['activeColor']).key;
@@ -1051,11 +1225,15 @@ class AppStore extends ChangeNotifier {
       }
     }
     if (p['dueProfiles'] is List && (p['dueProfiles'] as List).isNotEmpty) {
+      final prevProfileId = activeDueProfileId;
       dueProfiles = [];
       for (final item in p['dueProfiles']) {
         if (item is Map<String, dynamic>) dueProfiles.add(DueProfile.fromJson(item));
       }
-      if (dueProfiles.isNotEmpty) activeDueProfileId = dueProfiles.first.id;
+      if (dueProfiles.isNotEmpty) {
+        final stillExists = dueProfiles.any((dp) => dp.id == prevProfileId);
+        activeDueProfileId = stillExists ? prevProfileId : dueProfiles.first.id;
+      }
     }
     if (p['personProfiles'] is Map) {
       personProfiles = {};
@@ -1092,7 +1270,8 @@ class AppStore extends ChangeNotifier {
       for (final item in p['ledgerAccounts']) {
         if (item is Map<String, dynamic>) ledgerAccounts.add(LedgerAccount.fromJson(item));
       }
-      activeLedgerAccId = ledgerAccounts.isNotEmpty ? ledgerAccounts.first.id : '';
+      final stillAcc = ledgerAccounts.any((a) => a.id == activeLedgerAccId);
+      activeLedgerAccId = stillAcc ? activeLedgerAccId : (ledgerAccounts.isNotEmpty ? ledgerAccounts.first.id : '');
     }
     if (p['ledgerTransactions'] is List) {
       ledgerTransactions = [];
@@ -1129,5 +1308,6 @@ class AppStore extends ChangeNotifier {
       guestModeSkippedLogin = p['guestModeSkippedLogin'] == true;
     }
     _nextId = maxId + 1;
+    _ensureAllPersonSerials();
   }
 }

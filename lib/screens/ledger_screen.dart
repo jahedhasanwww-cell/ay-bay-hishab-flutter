@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/finance_models.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
+import '../widgets/due_receipt_dialog.dart';
 
 class LedgerScreen extends StatelessWidget {
   final AppStore store;
@@ -26,6 +27,41 @@ class LedgerScreen extends StatelessWidget {
             appBar: AppBar(
               backgroundColor: Colors.transparent,
               title: const Text('📒 আমানত / চলমান খাতা', style: TextStyle(fontWeight: FontWeight.bold)),
+              actions: [
+                if (store.activeLedgerAccId.isNotEmpty)
+                  IconButton(
+                    tooltip: 'JPEG রসিদ শেয়ার',
+                    onPressed: () {
+                      final acc = store.ledgerAccounts.firstWhere(
+                        (a) => a.id == store.activeLedgerAccId,
+                        orElse: () => const LedgerAccount(id: '', name: 'আমানত খাতা'),
+                      );
+                      final latest = txs.isNotEmpty ? txs.first : null;
+                      final isWd = latest?.type == 'withdraw';
+                      final txAmt = latest?.amount ?? 0;
+                      final prevBal = latest == null ? bal : (isWd ? bal + txAmt : bal - txAmt);
+                      showDueReceiptDialog(
+                        context,
+                        store: store,
+                        personName: acc.name,
+                        isPayment: isWd,
+                        dueType: isWd ? 'withdraw' : 'deposit',
+                        txAmount: txAmt,
+                        previousNet: prevBal,
+                        currentNet: bal,
+                        date: latest?.date ?? store.todayStr(),
+                        note: latest?.note ?? '',
+                        section: 'ledger',
+                        customHeaderSubtitle: 'আমানত খাতা রসিদ',
+                        customBadgeText: isWd ? '− উত্তোলন' : '+ জমা',
+                        customTxLabel: isWd ? 'সর্বশেষ লেনদেন (উত্তোলন)' : 'সর্বশেষ লেনদেন (আমানত জমা)',
+                        customPrevLabel: 'পূর্বের স্থিতি',
+                        customBalanceLabel: 'বর্তমান মোট স্থিতি (ব্যালেন্স)',
+                      );
+                    },
+                    icon: const Icon(Icons.share_rounded, size: 20),
+                  ),
+              ],
             ),
             floatingActionButton: store.activeLedgerAccId.isEmpty
                 ? null
@@ -248,7 +284,35 @@ class LedgerScreen extends StatelessWidget {
                       date: existing.date,
                     ));
                   } else {
-                    store.addLedgerTx(type, amt, noteCtrl.text, store.todayStr());
+                    final acc = store.ledgerAccounts.firstWhere(
+                      (a) => a.id == store.activeLedgerAccId,
+                      orElse: () => const LedgerAccount(id: '', name: 'আমানত খাতা'),
+                    );
+                    final existingTxs = store.ledgerTransactions.where((t) => t.accountId == store.activeLedgerAccId);
+                    final prevBal = existingTxs.fold(0.0, (s, t) => s + (t.type == 'withdraw' ? -t.amount : t.amount));
+                    final today = store.todayStr();
+                    store.addLedgerTx(type, amt, noteCtrl.text, today);
+                    final newBal = prevBal + (type == 'withdraw' ? -amt : amt);
+                    Navigator.pop(ctx);
+                    showDueReceiptDialog(
+                      context,
+                      store: store,
+                      personName: acc.name,
+                      isPayment: type == 'withdraw',
+                      dueType: type,
+                      txAmount: amt,
+                      previousNet: prevBal,
+                      currentNet: newBal,
+                      date: today,
+                      note: noteCtrl.text.trim(),
+                      section: 'ledger',
+                      customHeaderSubtitle: 'আমানত খাতা রসিদ',
+                      customBadgeText: type == 'withdraw' ? '− উত্তোলন' : '+ জমা',
+                      customTxLabel: type == 'withdraw' ? 'সর্বশেষ লেনদেন (উত্তোলন)' : 'সর্বশেষ লেনদেন (আমানত জমা)',
+                      customPrevLabel: 'পূর্বের স্থিতি',
+                      customBalanceLabel: 'বর্তমান মোট স্থিতি (ব্যালেন্স)',
+                    );
+                    return;
                   }
                   Navigator.pop(ctx);
                 },

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -105,16 +106,23 @@ class CloudSyncService extends ChangeNotifier {
 
     final docRef = FirebaseFirestore.instance.collection('users').doc(uid);
 
-    // প্রথমবার সরাসরি ডেটা চেক করা (লগইন করার সাথে সাথেই পুরনো সব হিসাব চলে আসবে)
+    // প্রথমবার সরাসরি ডেটা চেক করা (অফলাইন এডিট যেন পুরনো ক্লাউড ডেটা দিয়ে মুছে না যায়)
     try {
       final snap = await docRef.get();
-      if (snap.exists && snap.data() != null && _hasMeaningfulData(snap.data()!)) {
-        _applyRemoteSafely(snap.data()!);
-      } else if (_getLocalPayload != null) {
-        final local = _getLocalPayload!();
-        if (_hasMeaningfulData(local)) {
-          await _uploadNow(uid, local);
-        }
+      final local = _getLocalPayload != null ? _getLocalPayload!() : <String, dynamic>{};
+      final localHas = _hasMeaningfulData(local);
+      final localMs = _extractUpdatedMs(local);
+      final remoteRaw = snap.exists ? snap.data() : null;
+      final remoteHas = remoteRaw != null && _hasMeaningfulData(remoteRaw);
+      final remoteMs = remoteRaw != null ? _extractUpdatedMs(remoteRaw) : 0;
+
+      if (localHas && localMs > remoteMs && remoteMs > 0) {
+        await _uploadNow(uid, local);
+      } else if (remoteHas && (!localHas || remoteMs >= localMs || localMs == 0)) {
+        final hydrated = await _hydrateMedia(uid, remoteRaw);
+        _applyRemoteSafely(hydrated);
+      } else if (localHas) {
+        await _uploadNow(uid, local);
       }
       syncStatus = 'synced';
       lastSyncedAt = DateTime.now();
@@ -128,11 +136,18 @@ class CloudSyncService extends ChangeNotifier {
 
     // লাইভ লিসেনার চালু করা যাতে অন্য ডিভাইস বা ওয়েব থেকে বদলালেও অটো আপডেট হয়
     _docSub = docRef.snapshots().listen(
-      (snap) {
+      (snap) async {
         if (snap.metadata.hasPendingWrites) return;
         final data = snap.data();
         if (data != null && _hasMeaningfulData(data)) {
-          _applyRemoteSafely(data);
+          final local = _getLocalPayload != null ? _getLocalPayload!() : <String, dynamic>{};
+          final localMs = _extractUpdatedMs(local);
+          final remoteMs = _extractUpdatedMs(data);
+          if (_hasMeaningfulData(local) && localMs > remoteMs && remoteMs > 0) {
+            return;
+          }
+          final hydrated = await _hydrateMedia(uid, data);
+          _applyRemoteSafely(hydrated);
           syncStatus = 'synced';
           lastSyncedAt = DateTime.now();
           statusMessage = 'ক্লাউডের সাথে সিঙ্ক করা আছে';
@@ -151,6 +166,42 @@ class CloudSyncService extends ChangeNotifier {
     } finally {
       _isApplyingRemote = false;
     }
+  }
+
+  int _extractUpdatedMs(Map<String, dynamic> d) {
+    final v = d['localUpdatedAtMs'];
+    if (v is num) return v.toInt();
+    return 0;
+  }
+
+  Future<Map<String, dynamic>> _hydrateMedia(String uid, Map<String, dynamic> raw) async {
+    if (raw['mediaOffloaded'] != true) return raw;
+    try {
+      final mediaSnap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('media')
+          .doc('profile_photos')
+          .get();
+      final photos = mediaSnap.data()?['photos'];
+      if (photos is Map && raw['personProfiles'] is Map) {
+        final merged = Map<String, dynamic>.from(raw);
+        final profiles = Map<String, dynamic>.from(raw['personProfiles'] as Map);
+        photos.forEach((k, v) {
+          final key = k.toString();
+          if (profiles[key] is Map && v is String && v.isNotEmpty) {
+            final prof = Map<String, dynamic>.from(profiles[key] as Map);
+            if ((prof['photoBase64'] ?? '').toString().isEmpty) {
+              prof['photoBase64'] = v;
+              profiles[key] = prof;
+            }
+          }
+        });
+        merged['personProfiles'] = profiles;
+        return merged;
+      }
+    } catch (_) {}
+    return raw;
   }
 
   bool _hasMeaningfulData(Map<String, dynamic> d) {
@@ -185,6 +236,35 @@ class CloudSyncService extends ChangeNotifier {
   Future<bool> _uploadNow(String uid, Map<String, dynamic> payload) async {
     try {
       final clean = Map<String, dynamic>.from(payload);
+      // Firestore ১ MB সীমা সুরক্ষা: ডেটা ৭৫০ KB ছাড়ালে প্রোফাইল ছবি আলাদা ডকে অফলোড করা
+      final approxBytes = utf8.encode(jsonEncode(clean)).length;
+      if (approxBytes > 750 * 1024 && clean['personProfiles'] is Map) {
+        final photosMap = <String, String>{};
+        final strippedProfiles = <String, dynamic>{};
+        (clean['personProfiles'] as Map).forEach((k, v) {
+          if (v is Map) {
+            final prof = Map<String, dynamic>.from(v);
+            final b64 = (prof['photoBase64'] ?? '').toString();
+            if (b64.isNotEmpty) {
+              photosMap[k.toString()] = b64;
+              prof['photoBase64'] = '';
+            }
+            strippedProfiles[k.toString()] = prof;
+          }
+        });
+        if (photosMap.isNotEmpty) {
+          try {
+            await FirebaseFirestore.instance
+                .collection('users')
+                .doc(uid)
+                .collection('media')
+                .doc('profile_photos')
+                .set({'photos': photosMap, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
+            clean['mediaOffloaded'] = true;
+          } catch (_) {}
+          clean['personProfiles'] = strippedProfiles;
+        }
+      }
       clean['updatedAt'] = FieldValue.serverTimestamp();
       clean['lastSyncedPlatform'] = 'flutter-android';
       await FirebaseFirestore.instance

@@ -186,6 +186,26 @@ class DashboardScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const Spacer(),
+                    InkWell(
+                      onTap: () => _showWalletTransferSheet(context),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withAlpha(30),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.swap_horiz_rounded, color: Colors.white, size: 13),
+                            SizedBox(width: 3),
+                            Text('ট্রান্সফার', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -520,7 +540,10 @@ class DashboardScreen extends StatelessWidget {
 
   Widget _txTile(BuildContext context, ExpenseEntry entry) {
     final isInc = entry.type == 'income';
-    final color = isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E);
+    final isTransfer = entry.type == 'transfer';
+    final color = isTransfer
+        ? const Color(0xFF0EA5E9)
+        : (isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E));
     return Padding(
       padding: const EdgeInsets.only(bottom: 7),
       child: Dismissible(
@@ -533,19 +556,36 @@ class DashboardScreen extends StatelessWidget {
           decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(16)),
           child: const Icon(Icons.delete_outline, color: Colors.white),
         ),
-        onDismissed: (_) => store.deleteExpense(entry.id),
+        onDismissed: (_) {
+          store.deleteExpense(entry.id);
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('"${entry.name}" মুছে ফেলা হয়েছে'),
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 5),
+                action: SnackBarAction(
+                  label: '↩️ ফিরিয়ে আনুন',
+                  onPressed: () => store.restoreExpense(entry),
+                ),
+              ),
+            );
+        },
         child: GlassCard(
           themeMode: store.activeTheme,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           borderRadius: 16,
-          onTap: () => showAddEntryBottomSheet(context, store, existing: entry),
+          onTap: isTransfer ? null : () => showAddEntryBottomSheet(context, store, existing: entry),
           child: Row(
             children: [
               CircleAvatar(
                 radius: 17,
                 backgroundColor: color.withAlpha(32),
                 child: Icon(
-                  isInc ? Icons.arrow_downward_rounded : Icons.receipt_long_rounded,
+                  isTransfer
+                      ? Icons.swap_horiz_rounded
+                      : (isInc ? Icons.arrow_downward_rounded : Icons.receipt_long_rounded),
                   color: color,
                   size: 16,
                 ),
@@ -570,7 +610,9 @@ class DashboardScreen extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      '${entry.category} • ${entry.wallet} • ${entry.date}',
+                      isTransfer
+                          ? '${entry.category} → ${entry.wallet} • ${entry.date}'
+                          : '${entry.category} • ${entry.wallet} • ${entry.date}',
                       style: TextStyle(fontSize: 10.5, color: Theme.of(context).textTheme.bodySmall?.color?.withAlpha(165)),
                     ),
                   ],
@@ -579,9 +621,133 @@ class DashboardScreen extends StatelessWidget {
               Directionality(
                 textDirection: TextDirection.ltr,
                 child: Text(
-                  '${isInc ? '+' : '-'}${store.formatAmount(entry.amount)}',
+                  isTransfer
+                      ? '⇄ ${store.formatAmount(entry.amount)}'
+                      : '${isInc ? '+' : '-'}${store.formatAmount(entry.amount)}',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: color),
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showWalletTransferSheet(BuildContext context) {
+    String fromWallet = 'ক্যাশ';
+    String toWallet = 'বিকাশ';
+    String date = store.todayStr();
+    final amtCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('⇄ ওয়ালেট ট্রান্সফার', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              const Text(
+                'এক ওয়ালেট থেকে অন্য ওয়ালেটে টাকা সরান (মোট আয় বা খরচ বাড়বে না)',
+                style: TextStyle(fontSize: 11.5, color: Colors.grey),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: fromWallet,
+                      decoration: const InputDecoration(labelText: 'কোন ওয়ালেট থেকে', border: OutlineInputBorder(), isDense: true),
+                      items: store.wallets.map((w) => DropdownMenuItem(value: w, child: Text(w))).toList(),
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setS(() {
+                          fromWallet = v;
+                          if (toWallet == fromWallet) {
+                            toWallet = store.wallets.firstWhere((w) => w != fromWallet);
+                          }
+                        });
+                      },
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Icon(Icons.arrow_forward_rounded, size: 18),
+                  ),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: toWallet,
+                      decoration: const InputDecoration(labelText: 'কোন ওয়ালেটে', border: OutlineInputBorder(), isDense: true),
+                      items: store.wallets.map((w) => DropdownMenuItem(value: w, child: Text(w))).toList(),
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setS(() {
+                          toWallet = v;
+                          if (fromWallet == toWallet) {
+                            fromWallet = store.wallets.firstWhere((w) => w != toWallet);
+                          }
+                        });
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: amtCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'পরিমাণ', border: OutlineInputBorder(), isDense: true),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(labelText: 'নোট (ঐচ্ছিক)', border: OutlineInputBorder(), isDense: true),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: ctx,
+                    initialDate: DateTime.tryParse(date) ?? DateTime.now(),
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2035),
+                  );
+                  if (picked != null) {
+                    setS(() => date = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+                  }
+                },
+                icon: const Icon(Icons.calendar_today, size: 16),
+                label: Text('তারিখ: $date'),
+              ),
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: () {
+                  final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+                  if (amt <= 0 || fromWallet == toWallet) return;
+                  store.transferBetweenWallets(
+                    fromWallet: fromWallet,
+                    toWallet: toWallet,
+                    amount: amt,
+                    date: date,
+                    note: noteCtrl.text.trim(),
+                  );
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('$fromWallet → $toWallet ট্রান্সফার সম্পন্ন হয়েছে!'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+                child: const Text('ট্রান্সফার সেভ করুন'),
               ),
             ],
           ),

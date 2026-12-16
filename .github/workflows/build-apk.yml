@@ -44,8 +44,8 @@ jobs:
 
       - name: Build Release APK
         run: |
-          VER_NAME="1.3.${{ github.run_number }}"
-          VER_CODE=$((30 + ${{ github.run_number }}))
+          VER_NAME="1.5.${{ github.run_number }}"
+          VER_CODE=$((50 + ${{ github.run_number }}))
           echo "VER_NAME=$VER_NAME" >> $GITHUB_ENV
           flutter build apk --release --build-name="$VER_NAME" --build-number="$VER_CODE"
 
@@ -61,5 +61,5 @@ jobs:
         with:
           tag_name: v${{ env.VER_NAME }}
           name: আয়-ব্যয়ের হিসাব v${{ env.VER_NAME }}
-          body: "স্বয়ংক্রিয়ভাবে বিল্ড করা Android APK v${{ env.VER_NAME }} — JPEG রসিদ শেয়ার, WhatsApp সাপোর্ট ও ব্যক্তি প্রোফাইল ছবি/নম্বর (Powered by জাহিদ)।"
+          body: "স্বয়ংক্রিয়ভাবে বিল্ড করা Android APK v${{ env.VER_NAME }} — ওয়ালেট ট্রান্সফার, PDF পাসবুক, বকেয়া ব্যাজ, Undo রিকভারি ও স্মার্ট অফলাইন-সেফ ক্লাউড সিঙ্ক (Powered by জাহিদ)।"
           files: build/app/outputs/flutter-apk/app-release.apk

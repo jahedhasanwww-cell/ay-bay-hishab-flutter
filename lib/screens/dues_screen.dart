@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/finance_models.dart';
+import '../services/due_excel_service.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
 import 'ledger_screen.dart';
@@ -31,6 +32,7 @@ class _DuesScreenState extends State<DuesScreen> {
     final net = rec - pay;
 
     // প্রতিটি ব্যক্তিকে একটি ফোল্ডার হিসেবে গ্রুপ করা
+    final today = store.todayStr();
     final Map<String, Map<String, dynamic>> personMap = {};
     for (final d in store.activeProfileDues) {
       final key = d.person.trim().toLowerCase();
@@ -43,6 +45,7 @@ class _DuesScreenState extends State<DuesScreen> {
           'payRem': 0.0,
           'entries': 0,
           'payments': 0,
+          'overdue': 0,
           'lastDate': d.date,
         },
       );
@@ -52,6 +55,9 @@ class _DuesScreenState extends State<DuesScreen> {
           p['payRem'] = (p['payRem'] as double) + d.remaining;
         } else {
           p['recRem'] = (p['recRem'] as double) + d.remaining;
+        }
+        if (d.dueDate.isNotEmpty && d.dueDate.compareTo(today) < 0) {
+          p['overdue'] = (p['overdue'] as int) + 1;
         }
       }
       p['entries'] = (p['entries'] as int) + 1;
@@ -72,7 +78,14 @@ class _DuesScreenState extends State<DuesScreen> {
       if (_filter == 'settled' && !isSettled) return false;
 
       if (_search.isNotEmpty) {
-        return (p['name'] as String).toLowerCase().contains(_search.toLowerCase());
+        final q = _search.toLowerCase();
+        final name = (p['name'] as String);
+        final prof = store.getPersonProfile(name);
+        final ser = store.ensurePersonSerial(name);
+        return name.toLowerCase().contains(q) ||
+            '#$ser'.contains(q) ||
+            '$ser'.contains(q) ||
+            prof.phone.toLowerCase().contains(q);
       }
       return true;
     }).toList()
@@ -85,53 +98,133 @@ class _DuesScreenState extends State<DuesScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 110),
       children: [
-        // ১. প্রোফাইল চিপ + আমানত খাতা ও ঋণ পরিকল্পনা বাটন
-        Row(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+        // ১. প্রোফাইল চিপ সারি
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ...store.dueProfiles.map((p) {
+                final active = p.id == store.activeDueProfileId;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: InputChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(p.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    selected: active,
+                    onSelected: (_) => store.setActiveDueProfile(p.id),
+                    onDeleted: (active && store.dueProfiles.length > 1)
+                        ? () => _confirmDeleteProfile(context, store, p)
+                        : null,
+                  ),
+                );
+              }),
+              ActionChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('+ খাতা', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                onPressed: () => _showAddProfileDialog(context, store),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+
+        // ১.৫ স্মার্ট প্রোফাইল টুলবার (এই প্রোফাইলের মুদ্রা ৳/﷼ + Excel ডাউনলোড + Excel এড + আমানত + প্ল্যানার)
+        GlassCard(
+          themeMode: store.activeTheme,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          borderRadius: 15,
+          child: Row(
+            children: [
+              // প্রতি প্রোফাইলের আলাদা মুদ্রা সুইচ (৳ / ﷼)
+              Container(
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.white.withAlpha(14) : Colors.black.withAlpha(10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding: const EdgeInsets.all(2),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    ...store.dueProfiles.map((p) {
-                      final active = p.id == store.activeDueProfileId;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: InputChip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(p.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                          selected: active,
-                          onSelected: (_) => store.setActiveDueProfile(p.id),
-                          onDeleted: (active && store.dueProfiles.length > 1)
-                              ? () => _confirmDeleteProfile(context, store, p)
-                              : null,
-                        ),
-                      );
-                    }),
-                    ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      label: const Text('+ খাতা', style: TextStyle(fontSize: 12)),
-                      onPressed: () => _showAddProfileDialog(context, store),
-                    ),
+                    _currencyMiniBtn(store, 'BDT', '৳'),
+                    _currencyMiniBtn(store, 'SAR', '﷼'),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            IconButton.filledTonal(
-              visualDensity: VisualDensity.compact,
-              tooltip: 'আমানত খাতা',
-              onPressed: () => Navigator.push(context, fastSlideRoute(LedgerScreen(store: store))),
-              icon: const Icon(Icons.menu_book_rounded, size: 19),
-            ),
-            const SizedBox(width: 4),
-            IconButton.filledTonal(
-              visualDensity: VisualDensity.compact,
-              tooltip: 'ঋণ পরিশোধ পরিকল্পনা',
-              onPressed: () => _showDebtPlannerSheet(context, store),
-              icon: const Icon(Icons.analytics_outlined, size: 19),
-            ),
-          ],
+              const Spacer(),
+              // বাটন ১: Excel ডাউনলোড
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () async {
+                  final ok = await DueExcelService.exportActiveProfile(store);
+                  if (!ok && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('এক্সেল ফাইল তৈরি করতে সমস্যা হয়েছে।'), behavior: SnackBarBehavior.floating),
+                    );
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981).withAlpha(28),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.download_rounded, size: 15, color: Color(0xFF10B981)),
+                      SizedBox(width: 3),
+                      Text('Excel', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF10B981))),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              // বাটন ২: Excel ইমপোর্ট/এড
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () async {
+                  final msg = await DueExcelService.importIntoActiveProfile(store);
+                  if (msg != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating),
+                    );
+                  }
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF3B82F6).withAlpha(28),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.upload_file_rounded, size: 15, color: Color(0xFF3B82F6)),
+                      SizedBox(width: 3),
+                      Text('এড', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF3B82F6))),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: EdgeInsets.zero,
+                tooltip: 'আমানত খাতা',
+                onPressed: () => Navigator.push(context, fastSlideRoute(LedgerScreen(store: store))),
+                icon: const Icon(Icons.menu_book_rounded, size: 18),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: EdgeInsets.zero,
+                tooltip: 'ঋণ পরিশোধ পরিকল্পনা',
+                onPressed: () => _showDebtPlannerSheet(context, store),
+                icon: const Icon(Icons.analytics_outlined, size: 18),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 10),
 
@@ -181,7 +274,7 @@ class _DuesScreenState extends State<DuesScreen> {
                 onChanged: (v) => setState(() => _search = v.trim()),
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  hintText: 'ব্যক্তির নাম খুঁজুন...',
+                  hintText: 'নাম, #নম্বর বা মোবাইল খুঁজুন...',
                   hintStyle: const TextStyle(fontSize: 13),
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -275,11 +368,43 @@ class _DuesScreenState extends State<DuesScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: color.withAlpha(24),
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Text(
+                                  '#${store.ensurePersonSerial(name)}',
+                                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: color),
+                                ),
+                              ),
+                              if ((p['overdue'] as int) > 0) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.redAccent.withAlpha(32),
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: const Text(
+                                    'বকেয়া',
+                                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Colors.redAccent),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -316,6 +441,30 @@ class _DuesScreenState extends State<DuesScreen> {
             );
           }),
       ],
+    );
+  }
+
+  Widget _currencyMiniBtn(AppStore store, String code, String symbol) {
+    final active = store.activeDueCurrency == code;
+    final accent = accentColorFor(store.activeColor);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => store.setDueProfileCurrency(store.activeDueProfileId, code),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          symbol,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w800,
+            color: active ? Colors.white : Colors.grey,
+          ),
+        ),
+      ),
     );
   }
 
@@ -518,6 +667,9 @@ class _DuesScreenState extends State<DuesScreen> {
   void _showAddDueSheet(BuildContext context, AppStore store) {
     String type = 'receivable';
     String date = store.todayStr();
+    String dueDate = '';
+    bool syncToWallet = false;
+    String wallet = 'ক্যাশ';
     final personCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final amtCtrl = TextEditingController();
@@ -532,7 +684,7 @@ class _DuesScreenState extends State<DuesScreen> {
       useSafeArea: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Padding(
+        builder: (ctx, setS) => SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -590,22 +742,71 @@ class _DuesScreenState extends State<DuesScreen> {
                 decoration: const InputDecoration(labelText: 'নোট (ঐচ্ছিক)', border: OutlineInputBorder(), isDense: true),
               ),
               const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate: DateTime.tryParse(date) ?? DateTime.now(),
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2035),
-                  );
-                  if (picked != null) {
-                    setS(() => date = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
-                  }
-                },
-                icon: const Icon(Icons.calendar_today, size: 16),
-                label: Text('তারিখ: $date'),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: DateTime.tryParse(date) ?? DateTime.now(),
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2035),
+                        );
+                        if (picked != null) {
+                          setS(() => date = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+                        }
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 15),
+                      label: Text(date, style: const TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: ctx,
+                          initialDate: DateTime.tryParse(dueDate) ?? DateTime.now().add(const Duration(days: 7)),
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2035),
+                        );
+                        if (picked != null) {
+                          setS(() => dueDate = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+                        }
+                      },
+                      icon: const Icon(Icons.event_available_rounded, size: 15),
+                      label: Text(
+                        dueDate.isEmpty ? 'পরিশোধ তারিখ' : dueDate,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 6),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('ওয়ালেটে অটো হিসাব রাখুন', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  type == 'payable' ? 'ধার নিলে ওয়ালেটে আয় হিসেবে যোগ হবে' : 'ধার দিলে ওয়ালেট থেকে খরচ হিসেবে বিয়োগ হবে',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                value: syncToWallet,
+                onChanged: (v) => setS(() => syncToWallet = v),
+              ),
+              if (syncToWallet) ...[
+                DropdownButtonFormField<String>(
+                  value: wallet,
+                  decoration: const InputDecoration(labelText: 'ওয়ালেট নির্বাচন', border: OutlineInputBorder(), isDense: true),
+                  items: store.wallets.map((w) => DropdownMenuItem(value: w, child: Text(w))).toList(),
+                  onChanged: (v) => setS(() => wallet = v ?? 'ক্যাশ'),
+                ),
+                const SizedBox(height: 8),
+              ],
+              const SizedBox(height: 8),
               FilledButton(
                 onPressed: () {
                   final p = personCtrl.text.trim();
@@ -615,13 +816,23 @@ class _DuesScreenState extends State<DuesScreen> {
                   if (phoneCtrl.text.trim().isNotEmpty) {
                     store.updatePersonProfile(p, phone: phoneCtrl.text.trim());
                   }
-                  store.addDue(type: type, person: p, amount: a, note: noteCtrl.text.trim(), date: date);
+                  store.addDue(
+                    type: type,
+                    person: p,
+                    amount: a,
+                    note: noteCtrl.text.trim(),
+                    date: date,
+                    dueDate: dueDate,
+                    syncToWallet: syncToWallet,
+                    wallet: wallet,
+                  );
                   final curNet = store.personNetRemaining(p);
                   Navigator.pop(ctx);
                   showDueReceiptDialog(
                     context,
                     store: store,
                     personName: p,
+                    personSerial: store.ensurePersonSerial(p),
                     isPayment: false,
                     dueType: type,
                     txAmount: a,
