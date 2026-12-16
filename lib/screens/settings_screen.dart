@@ -264,6 +264,15 @@ class SettingsScreen extends StatelessWidget {
               const Divider(height: 1, indent: 56),
               _settingRow(
                 context,
+                icon: Icons.chat_rounded,
+                color: const Color(0xFF25D366),
+                title: 'রসিদ WhatsApp সাপোর্ট নম্বর',
+                subtitle: store.supportWhatsapp.isNotEmpty ? store.supportWhatsapp : 'রসিদে দেখানোর জন্য আপনার WhatsApp নম্বর দিন',
+                onTap: () => _showWhatsappDialog(context),
+              ),
+              const Divider(height: 1, indent: 56),
+              _settingRow(
+                context,
                 icon: Icons.backup_outlined,
                 color: const Color(0xFF10B981),
                 title: 'ব্যাকআপ, JSON রিস্টোর ও CSV',
@@ -585,6 +594,34 @@ class SettingsScreen extends StatelessWidget {
         );
       }
     } catch (_) {}
+  }
+
+  void _showWhatsappDialog(BuildContext context) {
+    final ctrl = TextEditingController(text: store.supportWhatsapp);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('রসিদ WhatsApp নম্বর'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'আপনার WhatsApp নম্বর',
+            hintText: '+9665XXXXXXXX বা +88017XXXXXXXX',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+          FilledButton(
+            onPressed: () {
+              store.setSupportWhatsapp(ctrl.text);
+              Navigator.pop(ctx);
+            },
+            child: const Text('সেভ'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showAddCategoryDialog(BuildContext context) {

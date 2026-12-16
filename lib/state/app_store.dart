@@ -52,6 +52,8 @@ class AppStore extends ChangeNotifier {
   ];
   String activeDueProfileId = 'personal';
   List<DueEntry> dues = [];
+  Map<String, PersonProfile> personProfiles = {};
+  String supportWhatsapp = '';
 
   List<LedgerAccount> ledgerAccounts = [];
   String activeLedgerAccId = '';
@@ -652,6 +654,48 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+
+  PersonProfile getPersonProfile(String personName) {
+    final key = personName.trim().toLowerCase();
+    return personProfiles[key] ?? PersonProfile(name: personName.trim());
+  }
+
+  void updatePersonProfile(String personName, {String? phone, String? photoBase64}) {
+    final cleanName = personName.trim();
+    if (cleanName.isEmpty) return;
+    final key = cleanName.toLowerCase();
+    final existing = personProfiles[key] ?? PersonProfile(name: cleanName);
+    personProfiles[key] = existing.copyWith(
+      name: cleanName,
+      phone: phone ?? existing.phone,
+      photoBase64: photoBase64 ?? existing.photoBase64,
+    );
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void setSupportWhatsapp(String number) {
+    supportWhatsapp = number.trim();
+    save();
+    notifyListeners();
+  }
+
+  double personNetRemaining(String personName) {
+    final targetLower = personName.trim().toLowerCase();
+    double rec = 0;
+    double pay = 0;
+    for (final d in activeProfileDues) {
+      if (d.person.trim().toLowerCase() != targetLower || d.paid) continue;
+      if (d.type == 'payable') {
+        pay += d.remaining;
+      } else {
+        rec += d.remaining;
+      }
+    }
+    return rec - pay;
+  }
+
   // =========================================================================
   // LEDGER (আমানত খাতা) — ADD, EDIT, DELETE
   // =========================================================================
@@ -910,6 +954,8 @@ class AppStore extends ChangeNotifier {
       'sinkingFunds': sinkingFunds.map((f) => f.toJson()).toList(),
       'dues': dues.map((d) => d.toJson()).toList(),
       'dueProfiles': dueProfiles.map((p) => p.toJson()).toList(),
+      'personProfiles': personProfiles.map((k, v) => MapEntry(k, v.toJson())),
+      'supportWhatsapp': supportWhatsapp,
       'sarToBdtRate': sarToBdtRate,
       'assets': assets.map((a) => a.toJson()).toList(),
       'ledgerAccounts': ledgerAccounts.map((a) => a.toJson()).toList(),
@@ -1010,6 +1056,18 @@ class AppStore extends ChangeNotifier {
         if (item is Map<String, dynamic>) dueProfiles.add(DueProfile.fromJson(item));
       }
       if (dueProfiles.isNotEmpty) activeDueProfileId = dueProfiles.first.id;
+    }
+    if (p['personProfiles'] is Map) {
+      personProfiles = {};
+      (p['personProfiles'] as Map).forEach((k, v) {
+        if (v is Map) {
+          final prof = PersonProfile.fromJson(Map<String, dynamic>.from(v));
+          personProfiles[k.toString().toLowerCase()] = prof;
+        }
+      });
+    }
+    if (p['supportWhatsapp'] is String) {
+      supportWhatsapp = (p['supportWhatsapp'] as String).trim();
     }
     if (p['dues'] is List) {
       dues = [];

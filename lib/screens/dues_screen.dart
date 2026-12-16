@@ -3,6 +3,8 @@ import '../models/finance_models.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
 import 'ledger_screen.dart';
+import '../widgets/due_receipt_dialog.dart';
+import '../widgets/person_avatar.dart';
 import 'person_due_detail_screen.dart';
 
 class DuesScreen extends StatefulWidget {
@@ -242,7 +244,7 @@ class _DuesScreenState extends State<DuesScreen> {
             final pNet = pRec - pPay;
             final isSettled = pRec <= 0.005 && pPay <= 0.005;
             final totalEvents = (p['entries'] as int) + (p['payments'] as int);
-            final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+            final prof = store.getPersonProfile(name);
             final Color color = isSettled
                 ? Colors.grey
                 : (pNet >= 0 ? const Color(0xFF10B981) : const Color(0xFFF43F5E));
@@ -261,13 +263,12 @@ class _DuesScreenState extends State<DuesScreen> {
                 },
                 child: Row(
                   children: [
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor: color.withAlpha(32),
-                      child: Text(
-                        initial,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: color),
-                      ),
+                    PersonAvatar(
+                      store: store,
+                      personName: name,
+                      radius: 21,
+                      accentColor: color,
+                      onTap: () => showEditPersonProfileSheet(context, store, name),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -282,9 +283,13 @@ class _DuesScreenState extends State<DuesScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            isSettled
-                                ? 'সম্পূর্ণ পরিশোধিত ✓ • $totalEventsটি এন্ট্রি'
-                                : '${pNet >= 0 ? 'আপনি পাবেন' : 'আপনি দিবেন'} • $totalEventsটি এন্ট্রি',
+                            prof.phone.isNotEmpty
+                                ? '${prof.phone} • $totalEventsটি এন্ট্রি'
+                                : (isSettled
+                                    ? 'সম্পূর্ণ পরিশোধিত ✓ • $totalEventsটি এন্ট্রি'
+                                    : '${pNet >= 0 ? 'আপনি পাবেন' : 'আপনি দিবেন'} • $totalEventsটি এন্ট্রি'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54),
                           ),
                         ],
@@ -514,6 +519,7 @@ class _DuesScreenState extends State<DuesScreen> {
     String type = 'receivable';
     String date = store.todayStr();
     final personCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
     final amtCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
 
@@ -558,11 +564,20 @@ class _DuesScreenState extends State<DuesScreen> {
                     itemBuilder: (_, i) => ActionChip(
                       visualDensity: VisualDensity.compact,
                       label: Text(existingNames[i], style: const TextStyle(fontSize: 11.5)),
-                      onPressed: () => setS(() => personCtrl.text = existingNames[i]),
+                      onPressed: () => setS(() {
+                        personCtrl.text = existingNames[i];
+                        phoneCtrl.text = store.getPersonProfile(existingNames[i]).phone;
+                      }),
                     ),
                   ),
                 ),
               ],
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'মোবাইল / WhatsApp নম্বর (ঐচ্ছিক)', border: OutlineInputBorder(), isDense: true),
+              ),
               const SizedBox(height: 10),
               TextField(
                 controller: amtCtrl,
@@ -596,8 +611,25 @@ class _DuesScreenState extends State<DuesScreen> {
                   final p = personCtrl.text.trim();
                   final a = double.tryParse(amtCtrl.text.trim()) ?? 0;
                   if (p.isEmpty || a <= 0) return;
+                  final prevNet = store.personNetRemaining(p);
+                  if (phoneCtrl.text.trim().isNotEmpty) {
+                    store.updatePersonProfile(p, phone: phoneCtrl.text.trim());
+                  }
                   store.addDue(type: type, person: p, amount: a, note: noteCtrl.text.trim(), date: date);
+                  final curNet = store.personNetRemaining(p);
                   Navigator.pop(ctx);
+                  showDueReceiptDialog(
+                    context,
+                    store: store,
+                    personName: p,
+                    isPayment: false,
+                    dueType: type,
+                    txAmount: a,
+                    previousNet: prevNet,
+                    currentNet: curNet,
+                    date: date,
+                    note: noteCtrl.text.trim(),
+                  );
                 },
                 child: const Text('সেভ করুন'),
               ),

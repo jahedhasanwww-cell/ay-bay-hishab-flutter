@@ -3,6 +3,8 @@ import 'package:share_plus/share_plus.dart';
 import '../models/finance_models.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
+import '../widgets/due_receipt_dialog.dart';
+import '../widgets/person_avatar.dart';
 
 class _TimelineEvent {
   final bool isPayment;
@@ -145,7 +147,8 @@ class PersonDueDetailScreen extends StatelessWidget {
         final displayEvents = events.reversed.toList();
         final preset = accentPresetFor(store.activeColor);
         final isDark = isDarkThemeMode(store.activeTheme);
-        final initial = personName.trim().isNotEmpty ? personName.trim()[0].toUpperCase() : '?';
+        final prof = store.getPersonProfile(personName);
+        final avatarColor = netRem >= 0 ? const Color(0xFF10B981) : const Color(0xFFF43F5E);
 
         return AppBackground(
           themeMode: store.activeTheme,
@@ -158,34 +161,62 @@ class PersonDueDetailScreen extends StatelessWidget {
               scrolledUnderElevation: 0,
               title: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 16,
-                    backgroundColor: (netRem >= 0 ? const Color(0xFF10B981) : const Color(0xFFF43F5E)).withAlpha(40),
-                    child: Text(
-                      initial,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14,
-                        color: netRem >= 0 ? const Color(0xFF10B981) : const Color(0xFFF43F5E),
-                      ),
-                    ),
+                  PersonAvatar(
+                    store: store,
+                    personName: personName,
+                    radius: 17,
+                    accentColor: avatarColor,
+                    onTap: () => showEditPersonProfileSheet(context, store, personName),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      personName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                    child: GestureDetector(
+                      onTap: () => showEditPersonProfileSheet(context, store, personName),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            personName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16.5),
+                          ),
+                          if (prof.phone.isNotEmpty)
+                            Text(
+                              prof.phone,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
               actions: [
+                if (prof.phone.isNotEmpty)
+                  IconButton(
+                    tooltip: 'WhatsApp মেসেজ',
+                    onPressed: () {
+                      final remStr = store.formatAmount(netRem.abs(), section: 'dues');
+                      openWhatsAppChat(
+                        prof.phone,
+                        message: 'আসসালামু আলাইকুম $personName, আপনার বর্তমান বাকি: $remStr।',
+                      );
+                    },
+                    icon: const Icon(Icons.chat_rounded, size: 20, color: Color(0xFF25D366)),
+                  ),
                 IconButton(
-                  tooltip: 'হিসাব শেয়ার করুন',
-                  onPressed: () => _shareStatement(totalLoan, totalPaid, netRem, displayEvents),
-                  icon: const Icon(Icons.share_rounded, size: 21),
+                  tooltip: 'প্রোফাইল (ছবি ও নম্বর)',
+                  onPressed: () => showEditPersonProfileSheet(context, store, personName),
+                  icon: const Icon(Icons.person_outline_rounded, size: 21),
+                ),
+                IconButton(
+                  tooltip: 'রসিদ / হিসাব শেয়ার',
+                  onPressed: () => _showShareOptions(context, totalLoan, totalPaid, netRem, displayEvents),
+                  icon: const Icon(Icons.share_rounded, size: 20),
                 ),
               ],
             ),
@@ -449,6 +480,67 @@ class PersonDueDetailScreen extends StatelessWidget {
     );
   }
 
+  void _showShareOptions(
+    BuildContext context,
+    double totalLoan,
+    double totalPaid,
+    double netRem,
+    List<_TimelineEvent> events,
+  ) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.image_outlined, color: Color(0xFF10B981)),
+                title: const Text('JPEG রসিদ ছবি শেয়ার করুন', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text('সর্বশেষ লেনদেন ও বর্তমান বাকি সহ প্রফেশনাল রসিদ'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  final latest = events.isNotEmpty ? events.first : null;
+                  final txAmt = latest?.amount ?? 0;
+                  final isPay = latest?.isPayment ?? false;
+                  final dueType = latest?.dueType ?? (netRem < 0 ? 'payable' : 'receivable');
+                  final sign = dueType == 'payable' ? -1.0 : 1.0;
+                  final prevNet = latest == null
+                      ? netRem
+                      : (isPay ? netRem + sign * txAmt : netRem - sign * txAmt);
+                  showDueReceiptDialog(
+                    context,
+                    store: store,
+                    personName: personName,
+                    isPayment: isPay,
+                    dueType: dueType,
+                    txAmount: txAmt,
+                    previousNet: prevNet,
+                    currentNet: netRem,
+                    date: latest?.date ?? store.todayStr(),
+                    method: latest?.payment?.method ?? '',
+                    note: latest?.payment?.note ?? latest?.due.note ?? '',
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.text_snippet_outlined),
+                title: const Text('টেক্সট স্টেটমেন্ট শেয়ার করুন', style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: const Text('সব লেনদেনের পূর্ণাঙ্গ তালিকা টেক্সট আকারে'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _shareStatement(totalLoan, totalPaid, netRem, events);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _shareStatement(double totalLoan, double totalPaid, double netRem, List<_TimelineEvent> events) {
     final buf = StringBuffer();
     buf.writeln('📒 হিসাবের বিবরণী — $personName');
@@ -571,10 +663,25 @@ class PersonDueDetailScreen extends StatelessWidget {
                   if (a <= 0) return;
                   if (existing != null) {
                     store.updateDue(existing.copyWith(type: type, amount: a, note: noteCtrl.text.trim(), date: date));
+                    Navigator.pop(ctx);
                   } else {
+                    final prevNet = store.personNetRemaining(personName);
                     store.addDue(type: type, person: personName, amount: a, note: noteCtrl.text.trim(), date: date);
+                    final curNet = store.personNetRemaining(personName);
+                    Navigator.pop(ctx);
+                    showDueReceiptDialog(
+                      context,
+                      store: store,
+                      personName: personName,
+                      isPayment: false,
+                      dueType: type,
+                      txAmount: a,
+                      previousNet: prevNet,
+                      currentNet: curNet,
+                      date: date,
+                      note: noteCtrl.text.trim(),
+                    );
                   }
-                  Navigator.pop(ctx);
                 },
                 child: Text(existing != null ? 'আপডেট করুন' : 'সেভ করুন'),
               ),
@@ -650,8 +757,23 @@ class PersonDueDetailScreen extends StatelessWidget {
                 onPressed: () {
                   final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
                   if (amt <= 0) return;
+                  final prevNet = store.personNetRemaining(personName);
                   store.payPersonTotalFifo(personName, type, amt, method, noteCtrl.text.trim(), date: date);
+                  final curNet = store.personNetRemaining(personName);
                   Navigator.pop(ctx);
+                  showDueReceiptDialog(
+                    context,
+                    store: store,
+                    personName: personName,
+                    isPayment: true,
+                    dueType: type,
+                    txAmount: amt,
+                    previousNet: prevNet,
+                    currentNet: curNet,
+                    date: date,
+                    method: method,
+                    note: noteCtrl.text.trim(),
+                  );
                 },
                 child: const Text('পরিশোধ সেভ করুন'),
               ),

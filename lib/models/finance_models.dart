@@ -432,6 +432,43 @@ class RecurringRule {
       );
 }
 
+
+class PersonProfile {
+  final String name;
+  final String phone;
+  final String photoBase64;
+
+  const PersonProfile({
+    required this.name,
+    this.phone = '',
+    this.photoBase64 = '',
+  });
+
+  PersonProfile copyWith({
+    String? name,
+    String? phone,
+    String? photoBase64,
+  }) {
+    return PersonProfile(
+      name: name ?? this.name,
+      phone: phone ?? this.phone,
+      photoBase64: photoBase64 ?? this.photoBase64,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'phone': phone,
+        'photoBase64': photoBase64,
+      };
+
+  factory PersonProfile.fromJson(Map<String, dynamic> j) => PersonProfile(
+        name: (j['name'] ?? '').toString().trim(),
+        phone: (j['phone'] ?? '').toString().trim(),
+        photoBase64: (j['photoBase64'] ?? '').toString(),
+      );
+}
+
 String _todayStr() {
   final now = DateTime.now();
   return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
