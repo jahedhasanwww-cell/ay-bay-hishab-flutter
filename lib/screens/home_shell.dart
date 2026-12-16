@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/cloud_sync_service.dart';
 import '../services/update_manager.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
@@ -7,6 +8,7 @@ import '../widgets/add_entry_sheet.dart';
 import '../widgets/update_dialog.dart';
 import 'dashboard_screen.dart';
 import 'dues_screen.dart';
+import 'login_screen.dart';
 import 'savings_assets_screen.dart';
 import 'settings_screen.dart';
 
@@ -27,7 +29,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // অ্যাপ খোলার পর ব্যাকগ্রাউন্ডে নিঃশব্দে গিটহাব আপডেট চেক করবে
     Future.delayed(const Duration(seconds: 2), () {
       UpdateManager.instance.checkForUpdate(widget.store.githubRepo, silent: true);
     });
@@ -59,6 +60,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final store = widget.store;
     final isDark = isDarkThemeMode(store.activeTheme);
     final updater = UpdateManager.instance;
+    final cloud = CloudSyncService.instance;
     final titles = const ['আয়-ব্যয়ের হিসাব', 'ধার-দেনা', 'সঞ্চয় ও সম্পদ', 'সেটিংস'];
     final pages = [
       DashboardScreen(store: store, onSelectTab: (i) => setState(() => _tabIndex = i)),
@@ -76,19 +78,73 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           backgroundColor: Colors.transparent,
           elevation: 0,
           scrolledUnderElevation: 0,
-          leadingWidth: 52,
+          leadingWidth: 50,
           leading: Padding(
             padding: const EdgeInsets.only(left: 14),
             child: Center(
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(11),
-                child: Image.asset('assets/icon/app_icon.png', width: 32, height: 32),
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset('assets/icon/app_icon.png', width: 30, height: 30),
               ),
             ),
           ),
-          title: Text(titles[_tabIndex], style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          title: Text(titles[_tabIndex], style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17.5)),
           actions: [
-            // ডাবল চোখ বাদ দিয়ে স্মার্ট ইন-অ্যাপ আপডেট আইকন (নতুন আপডেট থাকলে লাল ডট দেখাবে)
+            // ক্লাউড সিঙ্ক / Google লগইন বাটন
+            AnimatedBuilder(
+              animation: cloud,
+              builder: (_, __) {
+                if (cloud.isSignedIn) {
+                  return IconButton(
+                    tooltip: cloud.statusMessage,
+                    onPressed: () {
+                      setState(() => _tabIndex = 3);
+                    },
+                    icon: Icon(
+                      cloud.syncStatus == 'syncing'
+                          ? Icons.cloud_sync_rounded
+                          : cloud.syncStatus == 'error'
+                              ? Icons.cloud_off_rounded
+                              : Icons.cloud_done_rounded,
+                      size: 21,
+                      color: cloud.syncStatus == 'synced'
+                          ? const Color(0xFF10B981)
+                          : (cloud.syncStatus == 'error' ? Colors.amber : null),
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: InkWell(
+                    onTap: () => Navigator.push(context, fastSlideRoute(LoginScreen(store: store, isModal: true))),
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: accentColorFor(store.activeColor).withAlpha(32),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.login_rounded, size: 14, color: accentColorFor(store.activeColor)),
+                          const SizedBox(width: 4),
+                          Text(
+                            'লগইন',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: accentColorFor(store.activeColor),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            // স্মার্ট ইন-অ্যাপ আপডেট আইকন
             AnimatedBuilder(
               animation: updater,
               builder: (_, __) => IconButton(
@@ -105,7 +161,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   isLabelVisible: updater.hasUpdate,
                   child: Icon(
                     updater.isDownloading ? Icons.downloading_rounded : Icons.system_update_rounded,
-                    size: 22,
+                    size: 21,
                   ),
                 ),
               ),
@@ -128,22 +184,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           child: Container(
             decoration: BoxDecoration(
               color: isDark ? const Color(0xFF111827).withAlpha(242) : Colors.white.withAlpha(242),
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(
-                color: isDark ? Colors.white.withAlpha(26) : Colors.black.withAlpha(16),
+                color: isDark ? Colors.white.withAlpha(24) : Colors.black.withAlpha(14),
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withAlpha(isDark ? 90 : 20),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
+                  color: Colors.black.withAlpha(isDark ? 85 : 18),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
                 ),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(24),
               child: NavigationBar(
-                height: 64,
+                height: 60,
                 backgroundColor: Colors.transparent,
                 elevation: 0,
                 selectedIndex: _tabIndex,

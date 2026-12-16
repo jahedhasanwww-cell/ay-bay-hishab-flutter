@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 import '../models/finance_models.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
 import 'ledger_screen.dart';
+import 'person_due_detail_screen.dart';
 
 class DuesScreen extends StatefulWidget {
   final AppStore store;
@@ -15,8 +15,7 @@ class DuesScreen extends StatefulWidget {
 }
 
 class _DuesScreenState extends State<DuesScreen> {
-  String _typeFilter = 'all'; // all | receivable | payable
-  String _statusFilter = 'all'; // all | unpaid | paid
+  String _filter = 'all'; // all | receivable | payable | settled
   String _search = '';
   double _debtMonthlyBudget = 5000;
   String _debtStrategy = 'snowball';
@@ -24,45 +23,67 @@ class _DuesScreenState extends State<DuesScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
+    final isDark = isDarkThemeMode(store.activeTheme);
     final rec = store.activeProfileReceivable;
     final pay = store.activeProfilePayable;
     final net = rec - pay;
 
-    final profileDues = store.activeProfileDues;
-    final unpaid = profileDues.where((d) => !d.paid).toList();
-
+    // প্রতিটি ব্যক্তিকে একটি ফোল্ডার হিসেবে গ্রুপ করা
     final Map<String, Map<String, dynamic>> personMap = {};
-    for (final d in unpaid) {
-      if (_typeFilter == 'receivable' && d.type == 'payable') continue;
-      if (_typeFilter == 'payable' && d.type != 'payable') continue;
-      final key = d.person.toLowerCase();
-      personMap.putIfAbsent(key, () => {'name': d.person, 'rec': 0.0, 'pay': 0.0, 'count': 0});
-      if (d.type == 'payable') {
-        personMap[key]!['pay'] = (personMap[key]!['pay'] as double) + d.remaining;
-      } else {
-        personMap[key]!['rec'] = (personMap[key]!['rec'] as double) + d.remaining;
+    for (final d in store.activeProfileDues) {
+      final key = d.person.trim().toLowerCase();
+      if (key.isEmpty) continue;
+      personMap.putIfAbsent(
+        key,
+        () => {
+          'name': d.person.trim(),
+          'recRem': 0.0,
+          'payRem': 0.0,
+          'entries': 0,
+          'payments': 0,
+          'lastDate': d.date,
+        },
+      );
+      final p = personMap[key]!;
+      if (!d.paid) {
+        if (d.type == 'payable') {
+          p['payRem'] = (p['payRem'] as double) + d.remaining;
+        } else {
+          p['recRem'] = (p['recRem'] as double) + d.remaining;
+        }
       }
-      personMap[key]!['count'] = (personMap[key]!['count'] as int) + 1;
+      p['entries'] = (p['entries'] as int) + 1;
+      p['payments'] = (p['payments'] as int) + d.payments.length;
+      if (d.date.compareTo(p['lastDate'] as String) > 0) {
+        p['lastDate'] = d.date;
+      }
     }
-    final personList = personMap.values.toList()
-      ..sort((a, b) => ((b['rec'] as double) + (b['pay'] as double)).compareTo((a['rec'] as double) + (a['pay'] as double)));
 
-    final visibleDues = profileDues.where((d) {
-      if (_typeFilter == 'receivable' && d.type == 'payable') return false;
-      if (_typeFilter == 'payable' && d.type != 'payable') return false;
-      if (_statusFilter == 'unpaid' && d.paid) return false;
-      if (_statusFilter == 'paid' && !d.paid) return false;
+    final personList = personMap.values.where((p) {
+      final pRec = p['recRem'] as double;
+      final pPay = p['payRem'] as double;
+      final pNet = pRec - pPay;
+      final isSettled = pRec <= 0.005 && pPay <= 0.005;
+
+      if (_filter == 'receivable' && pNet <= 0.005) return false;
+      if (_filter == 'payable' && pNet >= -0.005) return false;
+      if (_filter == 'settled' && !isSettled) return false;
+
       if (_search.isNotEmpty) {
-        final q = _search.toLowerCase();
-        return d.person.toLowerCase().contains(q) || d.note.toLowerCase().contains(q);
+        return (p['name'] as String).toLowerCase().contains(_search.toLowerCase());
       }
       return true;
-    }).toList();
+    }).toList()
+      ..sort((a, b) {
+        final aRem = (a['recRem'] as double) + (a['payRem'] as double);
+        final bRem = (b['recRem'] as double) + (b['payRem'] as double);
+        return bRem.compareTo(aRem);
+      });
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 110),
       children: [
-        // ১. প্রোফাইল বার (কোনো বাটন আর কাটা পড়বে না!) + আমানত খাতা বাটন
+        // ১. প্রোফাইল চিপ + আমানত খাতা ও ঋণ পরিকল্পনা বাটন
         Row(
           children: [
             Expanded(
@@ -75,7 +96,8 @@ class _DuesScreenState extends State<DuesScreen> {
                       return Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: InputChip(
-                          label: Text(p.name, style: const TextStyle(fontSize: 12)),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(p.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                           selected: active,
                           onSelected: (_) => store.setActiveDueProfile(p.id),
                           onDeleted: (active && store.dueProfiles.length > 1)
@@ -85,396 +107,361 @@ class _DuesScreenState extends State<DuesScreen> {
                       );
                     }),
                     ActionChip(
-                      label: const Text('+ প্রোফাইল', style: TextStyle(fontSize: 12)),
+                      visualDensity: VisualDensity.compact,
+                      label: const Text('+ খাতা', style: TextStyle(fontSize: 12)),
                       onPressed: () => _showAddProfileDialog(context, store),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 4),
             IconButton.filledTonal(
+              visualDensity: VisualDensity.compact,
               tooltip: 'আমানত খাতা',
               onPressed: () => Navigator.push(context, fastSlideRoute(LedgerScreen(store: store))),
-              icon: const Icon(Icons.menu_book_rounded, size: 20),
+              icon: const Icon(Icons.menu_book_rounded, size: 19),
+            ),
+            const SizedBox(width: 4),
+            IconButton.filledTonal(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'ঋণ পরিশোধ পরিকল্পনা',
+              onPressed: () => _showDebtPlannerSheet(context, store),
+              icon: const Icon(Icons.analytics_outlined, size: 19),
             ),
           ],
         ),
         const SizedBox(height: 10),
 
-        // ২. পাওনা ও দেনা সারাংশ কার্ড (LTR-নিরাপদ MoneyDisplay)
+        // ২. কমপ্যাক্ট ৩-কলাম সামারি বার (পাওনা | দেনা | নিট) — কোনো অতিরিক্ত জায়গা নষ্ট নয়
+        GlassCard(
+          themeMode: store.activeTheme,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          borderRadius: 20,
+          child: Row(
+            children: [
+              _summaryCol(
+                label: 'পাবো (+)',
+                amount: store.formatAmount(rec, section: 'dues'),
+                sub: store.bdtSubtitle(rec, section: 'dues'),
+                color: const Color(0xFF10B981),
+                selected: _filter == 'receivable',
+                onTap: () => setState(() => _filter = _filter == 'receivable' ? 'all' : 'receivable'),
+              ),
+              Container(width: 1, height: 34, color: isDark ? Colors.white12 : Colors.black12),
+              _summaryCol(
+                label: 'দিবো (−)',
+                amount: store.formatAmount(pay, section: 'dues'),
+                sub: store.bdtSubtitle(pay, section: 'dues'),
+                color: const Color(0xFFF43F5E),
+                selected: _filter == 'payable',
+                onTap: () => setState(() => _filter = _filter == 'payable' ? 'all' : 'payable'),
+              ),
+              Container(width: 1, height: 34, color: isDark ? Colors.white12 : Colors.black12),
+              _summaryCol(
+                label: net >= 0 ? 'নিট পাবো' : 'নিট দিবো',
+                amount: store.formatAmount(net.abs(), section: 'dues'),
+                sub: store.bdtSubtitle(net.abs(), section: 'dues'),
+                color: net >= 0 ? const Color(0xFF0EA5E9) : const Color(0xFFF43F5E),
+                selected: _filter == 'all',
+                onTap: () => setState(() => _filter = 'all'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ৩. সার্চ + নতুন ধার-দেনা বাটন একসাথে কমপ্যাক্ট রো-তে
         Row(
           children: [
             Expanded(
-              child: GlassCard(
-                themeMode: store.activeTheme,
-                padding: const EdgeInsets.all(14),
-                borderColor: _typeFilter == 'receivable' ? const Color(0xFF10B981) : null,
-                onTap: () => setState(() => _typeFilter = _typeFilter == 'receivable' ? 'all' : 'receivable'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('মোট পাওনা (পাবো)', style: TextStyle(fontSize: 11.5, color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 4),
-                    MoneyDisplay(
-                      primaryText: store.formatAmount(rec, section: 'dues'),
-                      bdtSubText: store.bdtSubtitle(rec, section: 'dues'),
-                      primaryStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF10B981)),
-                    ),
-                  ],
+              child: TextField(
+                onChanged: (v) => setState(() => _search = v.trim()),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  hintText: 'ব্যক্তির নাম খুঁজুন...',
+                  hintStyle: const TextStyle(fontSize: 13),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  filled: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: GlassCard(
-                themeMode: store.activeTheme,
-                padding: const EdgeInsets.all(14),
-                borderColor: _typeFilter == 'payable' ? const Color(0xFFF43F5E) : null,
-                onTap: () => setState(() => _typeFilter = _typeFilter == 'payable' ? 'all' : 'payable'),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('মোট দেনা (দিবো)', style: TextStyle(fontSize: 11.5, color: Color(0xFFF43F5E), fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 4),
-                    MoneyDisplay(
-                      primaryText: store.formatAmount(pay, section: 'dues'),
-                      bdtSubText: store.bdtSubtitle(pay, section: 'dues'),
-                      primaryStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFFF43F5E)),
-                    ),
-                  ],
-                ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: () => _showAddDueSheet(context, store),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
+              icon: const Icon(Icons.add_rounded, size: 19),
+              label: const Text('নতুন', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ],
         ),
         const SizedBox(height: 10),
 
-        // ৩. নিট হিসাব কার্ড (পর্যাপ্ত গ্যাপসহ, লেখা কখনোই গায়ে লাগবে না)
-        GlassCard(
-          themeMode: store.activeTheme,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          onTap: () => setState(() => _typeFilter = 'all'),
+        // ৪. ফিল্টার পিলস
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('নিট হিসাব (পাওনা − দেনা)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                    Text(
-                      net > 0 ? 'আপনি পাবেন' : (net < 0 ? 'আপনি দিবেন' : 'সমান'),
-                      style: TextStyle(fontSize: 11, color: net >= 0 ? const Color(0xFF10B981) : const Color(0xFFF43F5E)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              MoneyDisplay(
-                alignment: CrossAxisAlignment.end,
-                primaryText: store.formatAmount(net, section: 'dues'),
-                bdtSubText: store.bdtSubtitle(net, section: 'dues'),
-                primaryStyle: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: net >= 0 ? const Color(0xFF10B981) : const Color(0xFFF43F5E),
-                ),
-              ),
+              _filterPill('all', 'সব ব্যক্তি (${personMap.length})'),
+              const SizedBox(width: 6),
+              _filterPill('receivable', 'পাবো'),
+              const SizedBox(width: 6),
+              _filterPill('payable', 'দিবো'),
+              const SizedBox(width: 6),
+              _filterPill('settled', 'পরিশোধিত ✓'),
             ],
           ),
         ),
         const SizedBox(height: 12),
 
-        // নতুন ধার-দেনা বাটন
-        FilledButton.icon(
-          onPressed: () => _showAddOrEditDueSheet(context, store),
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 13),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-          icon: const Icon(Icons.add_circle_outline),
-          label: const Text('নতুন ধার-দেনা লিখুন', style: TextStyle(fontWeight: FontWeight.bold)),
-        ),
-
-        // ৪. ব্যক্তি অনুযায়ী মোট বাকি (+ নতুন যোগ, ✓ পরিশোধ, 🔍 তালিকা)
-        if (personList.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          const Text('👤 ব্যক্তি অনুযায়ী মোট বাকি', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
+        // ৫. ফোল্ডার-স্টাইল ব্যক্তি তালিকা (ক্লিক করলেই সেই ব্যক্তির পূর্ণাঙ্গ হিসাব খুলবে)
+        if (personList.isEmpty)
+          GlassCard(
+            themeMode: store.activeTheme,
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+            child: Column(
+              children: [
+                Icon(Icons.folder_shared_outlined, size: 40, color: isDark ? Colors.white38 : Colors.black26),
+                const SizedBox(height: 8),
+                const Text('এই তালিকায় কোনো ব্যক্তি নেই', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                const Text('উপরের "+ নতুন" বাটনে ট্যাপ করে ধার-দেনা যোগ করুন।', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              ],
+            ),
+          )
+        else
           ...personList.map((p) {
             final name = p['name'] as String;
-            final pRec = p['rec'] as double;
-            final pPay = p['pay'] as double;
+            final pRec = p['recRem'] as double;
+            final pPay = p['payRem'] as double;
             final pNet = pRec - pPay;
-            final primaryType = pNet < 0 ? 'payable' : 'receivable';
-            final primaryTotal = primaryType == 'payable' ? pPay : pRec;
+            final isSettled = pRec <= 0.005 && pPay <= 0.005;
+            final totalEvents = (p['entries'] as int) + (p['payments'] as int);
+            final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+            final Color color = isSettled
+                ? Colors.grey
+                : (pNet >= 0 ? const Color(0xFF10B981) : const Color(0xFFF43F5E));
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: GlassCard(
                 themeMode: store.activeTheme,
-                padding: EdgeInsets.zero,
-                child: ExpansionTile(
-                  shape: const Border(),
-                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  subtitle: Text('${p['count']}টি বাকি এন্ট্রি', style: const TextStyle(fontSize: 11)),
-                  trailing: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(
-                      store.formatAmount(pNet.abs(), section: 'dues'),
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: pNet >= 0 ? const Color(0xFF10B981) : const Color(0xFFF43F5E),
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                borderRadius: 17,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    fastSlideRoute(PersonDueDetailScreen(store: store, personName: name)),
+                  );
+                },
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: color.withAlpha(32),
+                      child: Text(
+                        initial,
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: color),
                       ),
                     ),
-                  ),
-                  childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  children: [
-                    Row(
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isSettled
+                                ? 'সম্পূর্ণ পরিশোধিত ✓ • $totalEventsটি এন্ট্রি'
+                                : '${pNet >= 0 ? 'আপনি পাবেন' : 'আপনি দিবেন'} • $totalEventsটি এন্ট্রি',
+                            style: TextStyle(fontSize: 11, color: isDark ? Colors.white60 : Colors.black54),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => _showAddOrEditDueSheet(context, store, prefillPerson: name, prefillType: primaryType),
-                            child: const Text('+ নতুন', style: TextStyle(fontSize: 11.5)),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: () => _showPaySheet(
-                              context,
-                              store,
-                              title: '$name — মোট পরিশোধ',
-                              maxAmount: primaryTotal,
-                              onSubmit: (amt, method, note) {
-                                store.payPersonTotalFifo(name, primaryType, amt, method, note);
-                              },
-                            ),
-                            child: const Text('✓ পরিশোধ', style: TextStyle(fontSize: 11.5)),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        IconButton.outlined(
-                          tooltip: 'তালিকা দেখুন',
-                          onPressed: () => setState(() => _search = _search == name ? '' : name),
-                          icon: const Icon(Icons.search, size: 18),
+                        MoneyDisplay(
+                          alignment: CrossAxisAlignment.end,
+                          primaryText: isSettled ? 'পরিশোধিত' : store.formatAmount(pNet.abs(), section: 'dues'),
+                          bdtSubText: isSettled ? null : store.bdtSubtitle(pNet.abs(), section: 'dues'),
+                          primaryStyle: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: color),
+                          subStyle: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: color.withAlpha(185)),
                         ),
                       ],
                     ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: isDark ? Colors.white38 : Colors.black38),
                   ],
                 ),
               ),
             );
           }),
-        ],
-
-        const SizedBox(height: 14),
-        TextField(
-          onChanged: (v) => setState(() => _search = v.trim()),
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            hintText: 'নাম বা নোট খুঁজুন...',
-            suffixIcon: _search.isNotEmpty
-                ? IconButton(onPressed: () => setState(() => _search = ''), icon: const Icon(Icons.close, size: 18))
-                : null,
-            filled: true,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-          ),
-        ),
-        const SizedBox(height: 8),
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: 'all', label: Text('সব')),
-            ButtonSegment(value: 'unpaid', label: Text('বাকি')),
-            ButtonSegment(value: 'paid', label: Text('পরিশোধিত')),
-          ],
-          selected: {_statusFilter},
-          onSelectionChanged: (s) => setState(() => _statusFilter = s.first),
-        ),
-        const SizedBox(height: 12),
-
-        if (visibleDues.isEmpty)
-          GlassCard(
-            themeMode: store.activeTheme,
-            padding: const EdgeInsets.all(24),
-            child: const Center(child: Text('কোনো ধার-দেনার হিসাব নেই।')),
-          )
-        else
-          ...visibleDues.map((d) => RepaintBoundary(child: _dueCard(context, store, d))),
-
-        // ৫. ঋণ পরিশোধ পরিকল্পনা (Debt Payoff Planner)
-        const SizedBox(height: 14),
-        _buildDebtPlannerCard(store),
       ],
     );
   }
 
-  Widget _dueCard(BuildContext context, AppStore store, DueEntry d) {
-    final isPay = d.type == 'payable';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: GlassCard(
-        themeMode: store.activeTheme,
-        padding: EdgeInsets.zero,
-        child: ExpansionTile(
-          shape: const Border(),
-          title: Text(
-            d.person,
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              decoration: d.paid ? TextDecoration.lineThrough : null,
-            ),
-          ),
-          subtitle: Text(
-            '${isPay ? 'দেনা' : 'পাওনা'} • ${d.date}${d.paid ? ' • পরিশোধিত' : (d.paidAmount > 0 ? ' • আংশিক' : '')}',
-            style: const TextStyle(fontSize: 11),
-          ),
-          trailing: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Text(
-              store.formatAmount(d.paid ? d.amount : d.remaining, section: 'dues'),
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: isPay ? const Color(0xFFF43F5E) : const Color(0xFF10B981),
+  Widget _summaryCol({
+    required String label,
+    required String amount,
+    required String? sub,
+    required Color color,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Column(
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: color,
+                ),
               ),
-            ),
-          ),
-          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          children: [
-            if (d.note.isNotEmpty)
-              Align(alignment: Alignment.centerLeft, child: Text('📝 ${d.note}', style: const TextStyle(fontSize: 12))),
-            if (d.payments.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              ...List.generate(d.payments.length, (idx) {
-                final p = d.payments[idx];
-                return Row(
-                  children: [
-                    Expanded(
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: Text(
-                          '✓ ${store.formatAmount(p.amount, section: 'dues')} • ${p.date} • ${p.method}',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF10B981)),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => store.deleteDuePayment(d.id, idx),
-                      icon: const Icon(Icons.close, size: 16, color: Colors.redAccent),
-                    ),
-                  ],
-                );
-              }),
-            ],
-            const SizedBox(height: 8),
-            // এডিট, পরিশোধ, শেয়ার ও ডিলিট বাটন সারি
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (!d.paid)
-                  FilledButton.icon(
-                    onPressed: () => _showPaySheet(
-                      context,
-                      store,
-                      title: '${d.person} — পরিশোধ',
-                      maxAmount: d.remaining,
-                      onSubmit: (amt, method, note) => store.paySingleDue(d.id, amt, method, note),
-                    ),
-                    icon: const Icon(Icons.check, size: 16),
-                    label: const Text('পরিশোধ', style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 3),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    amount,
+                    maxLines: 1,
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: color),
                   ),
-                OutlinedButton.icon(
-                  onPressed: () => _showAddOrEditDueSheet(context, store, existing: d),
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  label: const Text('এডিট', style: TextStyle(fontSize: 12)),
                 ),
-                IconButton.outlined(
-                  tooltip: 'শেয়ার',
-                  onPressed: () {
-                    Share.share('${d.person} (${isPay ? 'দেনা' : 'পাওনা'}): বাকি ${store.formatAmount(d.remaining, section: 'dues')} • তারিখ: ${d.date}');
-                  },
-                  icon: const Icon(Icons.share_outlined, size: 18),
-                ),
-                IconButton.outlined(
-                  tooltip: 'মুছুন',
-                  onPressed: () => _confirmDeleteDue(context, store, d),
-                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
+              ),
+              if (sub != null) ...[
+                const SizedBox(height: 1),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(sub, maxLines: 1, style: TextStyle(fontSize: 9.5, color: color.withAlpha(180))),
+                  ),
                 ),
               ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildDebtPlannerCard(AppStore store) {
-    final payables = store.activeProfileDues.where((d) => !d.paid && d.type == 'payable' && d.remaining > 0).toList();
-    payables.sort((a, b) => _debtStrategy == 'snowball' ? a.remaining.compareTo(b.remaining) : b.remaining.compareTo(a.remaining));
-    final total = payables.fold(0.0, (s, d) => s + d.remaining);
-    final months = _debtMonthlyBudget > 0 ? (total / _debtMonthlyBudget).ceil() : 0;
+  Widget _filterPill(String key, String label) {
+    final sel = _filter == key;
+    return ChoiceChip(
+      visualDensity: VisualDensity.compact,
+      showCheckmark: false,
+      label: Text(label, style: TextStyle(fontSize: 12, fontWeight: sel ? FontWeight.bold : FontWeight.w500)),
+      selected: sel,
+      onSelected: (_) => setState(() => _filter = key),
+    );
+  }
 
-    return GlassCard(
-      themeMode: store.activeTheme,
-      padding: EdgeInsets.zero,
-      child: ExpansionTile(
-        shape: const Border(),
-        title: const Text('📉 ঋণ পরিশোধ পরিকল্পনা (Debt Planner)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
-        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-        children: [
-          if (payables.isEmpty)
-            const Text('🎉 এই প্রোফাইলে কোনো অপরিশোধিত দেনা নেই!', style: TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold))
-          else ...[
-            Row(
+  void _showDebtPlannerSheet(BuildContext context, AppStore store) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          final payables = store.activeProfileDues.where((d) => !d.paid && d.type == 'payable' && d.remaining > 0).toList();
+          payables.sort((a, b) => _debtStrategy == 'snowball' ? a.remaining.compareTo(b.remaining) : b.remaining.compareTo(a.remaining));
+          final total = payables.fold(0.0, (s, d) => s + d.remaining);
+          final months = _debtMonthlyBudget > 0 ? (total / _debtMonthlyBudget).ceil() : 0;
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: TextFormField(
-                    initialValue: _debtMonthlyBudget.toStringAsFixed(0),
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'মাসিক পরিশোধ বাজেট', border: OutlineInputBorder(), isDense: true),
-                    onChanged: (v) {
-                      final n = double.tryParse(v.trim());
-                      if (n != null && n > 0) setState(() => _debtMonthlyBudget = n);
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    value: _debtStrategy,
-                    decoration: const InputDecoration(labelText: 'পদ্ধতি', border: OutlineInputBorder(), isDense: true),
-                    items: const [
-                      DropdownMenuItem(value: 'snowball', child: Text('ছোট দেনা আগে')),
-                      DropdownMenuItem(value: 'largest', child: Text('বড় দেনা আগে')),
+                const Text('📉 ঋণ পরিশোধ পরিকল্পনা', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                if (payables.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Text('🎉 এই প্রোফাইলে কোনো অপরিশোধিত দেনা নেই!', style: TextStyle(color: Color(0xFF10B981), fontWeight: FontWeight.bold)),
+                  )
+                else ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          initialValue: _debtMonthlyBudget.toStringAsFixed(0),
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'মাসিক বাজেট', border: OutlineInputBorder(), isDense: true),
+                          onChanged: (v) {
+                            final n = double.tryParse(v.trim());
+                            if (n != null && n > 0) setS(() => _debtMonthlyBudget = n);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: _debtStrategy,
+                          decoration: const InputDecoration(labelText: 'পদ্ধতি', border: OutlineInputBorder(), isDense: true),
+                          items: const [
+                            DropdownMenuItem(value: 'snowball', child: Text('ছোট দেনা আগে')),
+                            DropdownMenuItem(value: 'largest', child: Text('বড় দেনা আগে')),
+                          ],
+                          onChanged: (v) => setS(() => _debtStrategy = v ?? 'snowball'),
+                        ),
+                      ),
                     ],
-                    onChanged: (v) => setState(() => _debtStrategy = v ?? 'snowball'),
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'মোট দেনা: ${store.formatAmount(total, section: 'dues')} • আনুমানিক সময়: ~$months মাস',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  ...List.generate(payables.take(8).length, (i) {
+                    final d = payables[i];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 5),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('${i + 1}. ${d.person}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              store.formatAmount(d.remaining, section: 'dues'),
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFFF43F5E)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
               ],
             ),
-            const SizedBox(height: 10),
-            Text('মোট দেনা: ${store.formatAmount(total, section: 'dues')} • আনুমানিক সময়: ~$months মাস', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
-            const SizedBox(height: 6),
-            ...List.generate(payables.length, (i) {
-              final d = payables[i];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('${i + 1}. ${d.person}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                    Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Text(store.formatAmount(d.remaining, section: 'dues'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF43F5E))),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ],
-        ],
+          );
+        },
       ),
     );
   }
@@ -483,8 +470,8 @@ class _DuesScreenState extends State<DuesScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('প্রোফাইল মুছুন'),
-        content: Text('"${p.name}" প্রোফাইল ও এর সব ধার-দেনা মুছে ফেলবেন?'),
+        title: const Text('খাতা মুছুন'),
+        content: Text('"${p.name}" খাতা ও এর সব ধার-দেনা মুছে ফেলবেন?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('না')),
           FilledButton(
@@ -500,33 +487,12 @@ class _DuesScreenState extends State<DuesScreen> {
     );
   }
 
-  void _confirmDeleteDue(BuildContext context, AppStore store, DueEntry d) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('ধার-দেনা মুছুন'),
-        content: Text('"${d.person}" (${store.formatAmount(d.amount, section: 'dues')}) মুছে ফেলতে চান?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('না')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () {
-              store.deleteDue(d.id);
-              Navigator.pop(ctx);
-            },
-            child: const Text('হ্যাঁ, মুছুন'),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showAddProfileDialog(BuildContext context, AppStore store) {
     final ctrl = TextEditingController();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('নতুন প্রোফাইল'),
+        title: const Text('নতুন ধার-দেনার খাতা'),
         content: TextField(controller: ctrl, decoration: const InputDecoration(hintText: 'যেমন: বিকাশের ধার, ব্যবসা')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
@@ -544,18 +510,15 @@ class _DuesScreenState extends State<DuesScreen> {
     );
   }
 
-  void _showAddOrEditDueSheet(
-    BuildContext context,
-    AppStore store, {
-    DueEntry? existing,
-    String prefillPerson = '',
-    String prefillType = 'receivable',
-  }) {
-    String type = existing?.type ?? prefillType;
-    String date = existing?.date ?? store.todayStr();
-    final personCtrl = TextEditingController(text: existing?.person ?? prefillPerson);
-    final amtCtrl = TextEditingController(text: existing != null ? existing.amount.toString() : '');
-    final noteCtrl = TextEditingController(text: existing?.note ?? '');
+  void _showAddDueSheet(BuildContext context, AppStore store) {
+    String type = 'receivable';
+    String date = store.todayStr();
+    final personCtrl = TextEditingController();
+    final amtCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+
+    // আগের ব্যক্তিদের নামের সাজেশন
+    final existingNames = store.activeProfileDues.map((d) => d.person.trim()).where((n) => n.isNotEmpty).toSet().toList();
 
     showModalBottomSheet(
       context: context,
@@ -569,7 +532,7 @@ class _DuesScreenState extends State<DuesScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(existing != null ? 'ধার-দেনা এডিট করুন' : 'নতুন ধার-দেনা যোগ করুন', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              const Text('নতুন ধার-দেনা যোগ করুন', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
               SegmentedButton<String>(
                 segments: const [
@@ -579,12 +542,38 @@ class _DuesScreenState extends State<DuesScreen> {
                 selected: {type},
                 onSelectionChanged: (s) => setS(() => type = s.first),
               ),
-              const SizedBox(height: 12),
-              TextField(controller: personCtrl, decoration: const InputDecoration(labelText: 'ব্যক্তির নাম', border: OutlineInputBorder())),
               const SizedBox(height: 10),
-              TextField(controller: amtCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'টাকার পরিমাণ', border: OutlineInputBorder())),
+              TextField(
+                controller: personCtrl,
+                decoration: const InputDecoration(labelText: 'ব্যক্তির নাম', border: OutlineInputBorder(), isDense: true),
+              ),
+              if (existingNames.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                SizedBox(
+                  height: 34,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: existingNames.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (_, i) => ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(existingNames[i], style: const TextStyle(fontSize: 11.5)),
+                      onPressed: () => setS(() => personCtrl.text = existingNames[i]),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
-              TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'নোট (ঐচ্ছিক)', border: OutlineInputBorder())),
+              TextField(
+                controller: amtCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'টাকার পরিমাণ', border: OutlineInputBorder(), isDense: true),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(labelText: 'নোট (ঐচ্ছিক)', border: OutlineInputBorder(), isDense: true),
+              ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: () async {
@@ -607,68 +596,10 @@ class _DuesScreenState extends State<DuesScreen> {
                   final p = personCtrl.text.trim();
                   final a = double.tryParse(amtCtrl.text.trim()) ?? 0;
                   if (p.isEmpty || a <= 0) return;
-                  if (existing != null) {
-                    store.updateDue(existing.copyWith(type: type, person: p, amount: a, note: noteCtrl.text.trim(), date: date));
-                  } else {
-                    store.addDue(type: type, person: p, amount: a, note: noteCtrl.text, date: date);
-                  }
+                  store.addDue(type: type, person: p, amount: a, note: noteCtrl.text.trim(), date: date);
                   Navigator.pop(ctx);
                 },
-                child: Text(existing != null ? 'আপডেট করুন' : 'সেভ করুন'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showPaySheet(
-    BuildContext context,
-    AppStore store, {
-    required String title,
-    required double maxAmount,
-    required void Function(double amt, String method, String note) onSubmit,
-  }) {
-    final amtCtrl = TextEditingController(text: maxAmount.toStringAsFixed(2));
-    final noteCtrl = TextEditingController();
-    String method = 'নগদ';
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              TextField(controller: amtCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'পরিশোধের পরিমাণ (আংশিক বা সম্পূর্ণ)', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                value: method,
-                decoration: const InputDecoration(labelText: 'মাধ্যম', border: OutlineInputBorder()),
-                items: const ['নগদ', 'বিকাশ', 'নগদ (অ্যাপ)', 'ব্যাংক']
-                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                    .toList(),
-                onChanged: (v) => setS(() => method = v ?? 'নগদ'),
-              ),
-              const SizedBox(height: 10),
-              TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'নোট (ঐচ্ছিক)', border: OutlineInputBorder())),
-              const SizedBox(height: 14),
-              FilledButton(
-                onPressed: () {
-                  final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-                  if (amt <= 0) return;
-                  onSubmit(amt, method, noteCtrl.text.trim());
-                  Navigator.pop(ctx);
-                },
-                child: const Text('পরিশোধ নিশ্চিত করুন'),
+                child: const Text('সেভ করুন'),
               ),
             ],
           ),

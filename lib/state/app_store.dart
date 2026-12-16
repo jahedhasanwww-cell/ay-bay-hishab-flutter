@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/finance_models.dart';
+import '../services/cloud_sync_service.dart';
 import '../theme/app_themes.dart';
 
 class AppStore extends ChangeNotifier {
@@ -35,6 +36,7 @@ class AppStore extends ChangeNotifier {
   String pinRecovery = '';
   bool biometricEnabled = false;
   bool isLocked = false;
+  bool guestModeSkippedLogin = false;
 
   double sarToBdtRate = 32.50;
   double usdToBdtRate = 120.0;
@@ -111,12 +113,33 @@ class AppStore extends ChangeNotifier {
     }
     processRecurringTransactions();
     notifyListeners();
+
+    // Firebase ক্লাউড সিঙ্ক ব্যাকগ্রাউন্ডে চালু করা (অফলাইন থাকলেও অ্যাপ আটকাবে না)
+    await CloudSyncService.instance.init(
+      onRemoteData: applyCloudPayload,
+      getLocalPayload: () => buildBackupPayload(includeSecurity: false),
+    );
   }
 
-  Future<void> save() async {
+  Future<void> save({bool syncCloud = true}) async {
     final prefs = await SharedPreferences.getInstance();
     final map = buildBackupPayload(includeSecurity: true);
     await prefs.setString(_storageKey, jsonEncode(map));
+    if (syncCloud) {
+      CloudSyncService.instance.scheduleUpload(buildBackupPayload(includeSecurity: false));
+    }
+  }
+
+  void markGuestMode({required bool skipped}) {
+    guestModeSkippedLogin = skipped;
+    save(syncCloud: false);
+    notifyListeners();
+  }
+
+  void applyCloudPayload(Map<String, dynamic> map) {
+    _applyPayload(map, includeSecurity: false);
+    save(syncCloud: false);
+    notifyListeners();
   }
 
   // =========================================================================
@@ -553,15 +576,30 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void paySingleDue(int dueId, double payAmt, String method, String note) {
-    final today = todayStr();
+  void paySingleDue(int dueId, double payAmt, String method, String note, {String? date}) {
+    final payDate = (date != null && date.isNotEmpty) ? date : todayStr();
     dues = dues.map((d) {
       if (d.id != dueId) return d;
       final applied = payAmt.clamp(0.0, d.remaining).toDouble();
       final newPaid = d.paidAmount + applied;
       final fully = newPaid >= d.amount - 0.005;
-      final pays = [...d.payments, DuePayment(amount: applied, date: today, method: method, note: note)];
+      final pays = [...d.payments, DuePayment(amount: applied, date: payDate, method: method, note: note)];
       return d.copyWith(paid: fully, paidAmount: fully ? d.amount : newPaid, payments: pays);
+    }).toList();
+    HapticFeedback.lightImpact();
+    save();
+    notifyListeners();
+  }
+
+  void updateDuePayment(int dueId, int paymentIndex, DuePayment updated) {
+    dues = dues.map((d) {
+      if (d.id != dueId) return d;
+      final list = [...d.payments];
+      if (paymentIndex < 0 || paymentIndex >= list.length) return d;
+      list[paymentIndex] = updated;
+      final sum = list.fold(0.0, (s, p) => s + p.amount);
+      final fully = sum >= d.amount - 0.005;
+      return d.copyWith(payments: list, paidAmount: fully ? d.amount : sum, paid: fully);
     }).toList();
     HapticFeedback.lightImpact();
     save();
@@ -582,9 +620,9 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void payPersonTotalFifo(String personName, String type, double payAmt, String method, String note) {
+  void payPersonTotalFifo(String personName, String type, double payAmt, String method, String note, {String? date}) {
     final targetLower = personName.trim().toLowerCase();
-    final today = todayStr();
+    final today = (date != null && date.isNotEmpty) ? date : todayStr();
     final matching = dues
         .where((d) =>
             !d.paid &&
@@ -886,6 +924,7 @@ class AppStore extends ChangeNotifier {
       map['biometricEnabled'] = biometricEnabled;
       map['stealthMode'] = stealthMode;
       map['githubRepo'] = githubRepo;
+      map['guestModeSkippedLogin'] = guestModeSkippedLogin;
     }
     return map;
   }
@@ -1029,6 +1068,7 @@ class AppStore extends ChangeNotifier {
       if (p['githubRepo'] is String && (p['githubRepo'] as String).contains('/')) {
         githubRepo = p['githubRepo'];
       }
+      guestModeSkippedLogin = p['guestModeSkippedLogin'] == true;
     }
     _nextId = maxId + 1;
   }

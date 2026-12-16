@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../services/cloud_sync_service.dart';
 import '../services/update_manager.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
 import '../widgets/update_dialog.dart';
+import 'login_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   final AppStore store;
@@ -14,43 +16,174 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final updater = UpdateManager.instance;
+    final cloud = CloudSyncService.instance;
     final themes = const [
-      ('light', '☀️ ক্লিন লাইট'),
-      ('dark', '🌙 মিডনাইট ডার্ক'),
-      ('glass', '✨ লিকুইড গ্লাস'),
-    ];
-
-    final sections = const [
-      ('home', 'আয়-ব্যয়ের হিসাব'),
-      ('dues', 'ধার-দেনা'),
-      ('ledger', 'আমানত / খাতা'),
-      ('savings', 'সঞ্চয়'),
-      ('assets', 'স্থায়ী সম্পদ'),
+      ('light', '☀️ লাইট'),
+      ('dark', '🌙 ডার্ক'),
+      ('glass', '✨ গ্লাস'),
     ];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 110),
       children: [
-        // ১. মাত্র ৩টি থিম ও ৫টি প্রভাবশালী কালার
+        // ১. Google অ্যাকাউন্ট ও ক্লাউড সিঙ্ক কার্ড
+        AnimatedBuilder(
+          animation: cloud,
+          builder: (ctx, _) {
+            final signedIn = cloud.isSignedIn;
+            return GlassCard(
+              themeMode: store.activeTheme,
+              padding: const EdgeInsets.all(14),
+              borderRadius: 20,
+              child: signedIn
+                  ? Column(
+                      children: [
+                        Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 22,
+                              backgroundColor: accentColorFor(store.activeColor).withAlpha(35),
+                              backgroundImage: (cloud.userPhotoUrl != null && cloud.userPhotoUrl!.isNotEmpty)
+                                  ? NetworkImage(cloud.userPhotoUrl!)
+                                  : null,
+                              child: (cloud.userPhotoUrl == null || cloud.userPhotoUrl!.isEmpty)
+                                  ? Text(
+                                      cloud.userName.isNotEmpty ? cloud.userName[0].toUpperCase() : 'G',
+                                      style: TextStyle(fontWeight: FontWeight.w800, color: accentColorFor(store.activeColor)),
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(cloud.userName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+                                  Text(cloud.userEmail, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Colors.grey)),
+                                  const SizedBox(height: 2),
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        cloud.syncStatus == 'synced' ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
+                                        size: 13,
+                                        color: cloud.syncStatus == 'synced' ? const Color(0xFF10B981) : Colors.amber,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Expanded(
+                                        child: Text(
+                                          cloud.statusMessage,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: cloud.syncStatus == 'synced' ? const Color(0xFF10B981) : Colors.amber,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final ok = await cloud.syncNow();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(ok ? '✅ ক্লাউডে সফলভাবে সিঙ্ক হয়েছে!' : '⚠️ ইন্টারনেট সংযোগ চেক করুন।'),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.sync_rounded, size: 17),
+                                label: const Text('সিঙ্ক করুন', style: TextStyle(fontSize: 12.5)),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent),
+                                onPressed: () async {
+                                  await cloud.signOut();
+                                },
+                                icon: const Icon(Icons.logout_rounded, size: 17),
+                                label: const Text('লগআউট', style: TextStyle(fontSize: 12.5)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: accentColorFor(store.activeColor).withAlpha(32),
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          child: Icon(Icons.cloud_upload_outlined, color: accentColorFor(store.activeColor), size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('ক্লাউড সিঙ্ক ও Google লগইন', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                              Text('লগইন করলে সব পুরনো হিসাব অটো চলে আসবে', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () {
+                            Navigator.push(context, fastSlideRoute(LoginScreen(store: store, isModal: true)));
+                          },
+                          child: const Text('লগইন', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                        ),
+                      ],
+                    ),
+            );
+          },
+        ),
+
+        const SizedBox(height: 10),
+
+        // ২. থিম ও কালার (৩টি থিম + ৫টি কালার)
         GlassCard(
           themeMode: store.activeTheme,
+          padding: const EdgeInsets.all(14),
+          borderRadius: 20,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('🎨 থিম (৩টি প্রিমিয়াম থিম)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 10),
               Row(
                 children: themes.map((t) {
                   final sel = normalizeThemeMode(store.activeTheme) == t.$1;
                   return Expanded(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 2.5),
                       child: ChoiceChip(
+                        visualDensity: VisualDensity.compact,
                         showCheckmark: false,
                         label: Center(
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
-                            child: Text(t.$2, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            child: Text(t.$2, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                           ),
                         ),
                         selected: sel,
@@ -60,9 +193,7 @@ class SettingsScreen extends StatelessWidget {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 16),
-              const Text('🌈 অ্যাপের রঙ (৫টি কালার)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: kAccentPresets.map((p) {
@@ -72,157 +203,186 @@ class SettingsScreen extends StatelessWidget {
                     child: Column(
                       children: [
                         Container(
-                          width: 40,
-                          height: 40,
+                          width: 34,
+                          height: 34,
                           decoration: BoxDecoration(
                             color: p.color,
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: sel ? Colors.white : Colors.transparent,
-                              width: 3,
-                            ),
+                            border: Border.all(color: sel ? Colors.white : Colors.transparent, width: 2.5),
                             boxShadow: [
-                              if (sel)
-                                BoxShadow(
-                                  color: p.color.withAlpha(150),
-                                  blurRadius: 12,
-                                  spreadRadius: 1,
-                                ),
+                              if (sel) BoxShadow(color: p.color.withAlpha(140), blurRadius: 10),
                             ],
                           ),
-                          child: sel ? const Icon(Icons.check, size: 20, color: Colors.white) : null,
+                          child: sel ? const Icon(Icons.check, size: 18, color: Colors.white) : null,
                         ),
-                        const SizedBox(height: 4),
-                        Text(p.bnName, style: TextStyle(fontSize: 10.5, fontWeight: sel ? FontWeight.bold : FontWeight.normal)),
+                        const SizedBox(height: 3),
+                        Text(p.bnName, style: TextStyle(fontSize: 10, fontWeight: sel ? FontWeight.bold : FontWeight.normal)),
                       ],
                     ),
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('🌐 ভাষা (Language)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold)),
-                  SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(value: 'bn', label: Text('বাংলা')),
-                      ButtonSegment(value: 'en', label: Text('English')),
-                    ],
-                    selected: {store.activeLang},
-                    onSelectionChanged: (v) => store.setLanguage(v.first),
-                  ),
-                ],
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 10),
+
+        // ৩. নেটিভ অ্যান্ড্রয়েড গ্রুপড সেটিংস লিস্ট (ট্যাপ করলেই ক্লিন শিট খুলবে)
+        GlassCard(
+          themeMode: store.activeTheme,
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          borderRadius: 20,
+          child: Column(
+            children: [
+              _settingRow(
+                context,
+                icon: Icons.currency_exchange_rounded,
+                color: const Color(0xFF06B6D4),
+                title: 'মুদ্রা নির্বাচন (৳ টাকা / ﷼ রিয়াল)',
+                subtitle: 'হোম: ${store.currencyCode('home')} • ধার-দেনা: ${store.currencyCode('dues')}',
+                onTap: () => _showCurrencySheet(context),
+              ),
+              const Divider(height: 1, indent: 56),
+              _settingRow(
+                context,
+                icon: Icons.pie_chart_outline_rounded,
+                color: const Color(0xFFF59E0B),
+                title: 'বাজেট ও কাস্টম ক্যাটাগরি',
+                subtitle: store.monthlyBudget > 0 ? 'মাসিক বাজেট: ${store.formatAmount(store.monthlyBudget)}' : 'মাসিক ও ক্যাটাগরি লিমিট সেট করুন',
+                onTap: () => _showBudgetSheet(context),
+              ),
+              const Divider(height: 1, indent: 56),
+              _settingRow(
+                context,
+                icon: Icons.lock_outline_rounded,
+                color: const Color(0xFF8B5CF6),
+                title: 'নিরাপত্তা (পিন ও ফিঙ্গারপ্রিন্ট)',
+                subtitle: store.pinHash.isEmpty ? 'পিন লক বন্ধ আছে' : 'পিন লক চালু আছে',
+                onTap: () => _showSecuritySheet(context),
+              ),
+              const Divider(height: 1, indent: 56),
+              _settingRow(
+                context,
+                icon: Icons.backup_outlined,
+                color: const Color(0xFF10B981),
+                title: 'ব্যাকআপ, JSON রিস্টোর ও CSV',
+                subtitle: 'অফলাইন ব্যাকআপ ফাইল সেভ বা রিস্টোর করুন',
+                onTap: () => _showBackupSheet(context),
+              ),
+              const Divider(height: 1, indent: 56),
+              AnimatedBuilder(
+                animation: updater,
+                builder: (_, __) => _settingRow(
+                  context,
+                  icon: Icons.system_update_rounded,
+                  color: accentColorFor(store.activeColor),
+                  title: 'অ্যাপ আপডেট (v${updater.currentVersion})',
+                  subtitle: updater.hasUpdate ? 'নতুন ভার্সন v${updater.latestVersion} এসেছে!' : 'গিটহাব থেকে সরাসরি আপডেট চেক করুন',
+                  trailing: updater.hasUpdate
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(10)),
+                          child: const Text('NEW', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                        )
+                      : null,
+                  onTap: () async {
+                    if (updater.hasUpdate || updater.isDownloading) {
+                      showInAppUpdateDialog(context);
+                    } else {
+                      await updater.checkForUpdate(store.githubRepo, silent: false);
+                      if (context.mounted) showInAppUpdateDialog(context);
+                    }
+                  },
+                ),
               ),
             ],
           ),
         ),
 
-        const SizedBox(height: 12),
-
-        // ২. ইন-অ্যাপ অটো আপডেট কার্ড (সরাসরি গিটহাব থেকে আপডেট + প্রগ্রেস বার)
-        AnimatedBuilder(
-          animation: updater,
-          builder: (ctx, _) {
-            final pct = (updater.progress * 100).round();
-            return GlassCard(
-              themeMode: store.activeTheme,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('🚀 অ্যাপ আপডেট (গিটহাব)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: accentColorFor(store.activeColor).withAlpha(35),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text('v${updater.currentVersion}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    updater.statusMessage.isNotEmpty
-                        ? updater.statusMessage
-                        : 'নতুন আপডেট এলে সরাসরি অ্যাপের ভেতর থেকেই ডাউনলোড ও ইনস্টল করতে পারবেন।',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                  if (updater.isDownloading || updater.progress > 0) ...[
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: updater.totalBytes > 0 ? updater.progress : null,
-                        minHeight: 7,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text('$pct% সম্পন্ন', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  ],
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: updater.isChecking
-                              ? null
-                              : () async {
-                                  final found = await updater.checkForUpdate(store.githubRepo, silent: false);
-                                  if (found && context.mounted) {
-                                    showInAppUpdateDialog(context);
-                                  }
-                                },
-                          icon: const Icon(Icons.system_update_alt_rounded, size: 18),
-                          label: Text(updater.isChecking ? 'চেক হচ্ছে...' : 'আপডেট চেক করুন'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.outlined(
-                        tooltip: 'গিটহাব রিপো সেটিংস',
-                        onPressed: () => _showRepoDialog(context),
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
+        const SizedBox(height: 18),
+        const Center(
+          child: Text('Powered by জাহিদ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Colors.grey)),
         ),
+      ],
+    );
+  }
 
-        const SizedBox(height: 12),
+  Widget _settingRow(
+    BuildContext context, {
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    Widget? trailing,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      leading: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(color: color.withAlpha(30), borderRadius: BorderRadius.circular(10)),
+        child: Icon(icon, color: color, size: 19),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+      trailing: trailing ?? const Icon(Icons.chevron_right_rounded, size: 19, color: Colors.grey),
+      onTap: onTap,
+    );
+  }
 
-        // ৩. প্রতি ট্যাবের আলাদা মুদ্রা সেটিংস (ফোল্ডিং)
-        GlassCard(
-          themeMode: store.activeTheme,
-          padding: EdgeInsets.zero,
-          child: ExpansionTile(
-            shape: const Border(),
-            title: const Text('💱 মুদ্রা নির্বাচন (প্রতিটি ট্যাবের জন্য আলাদা)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+  void _showCurrencySheet(BuildContext context) {
+    final sections = const [
+      ('home', 'আয়-ব্যয়ের হিসাব'),
+      ('dues', 'ধার-দেনা'),
+      ('ledger', 'আমানত / খাতা'),
+      ('savings', 'সঞ্চয়'),
+      ('assets', 'স্থায়ী সম্পদ'),
+    ];
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => AnimatedBuilder(
+        animation: store,
+        builder: (ctx, _) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  OutlinedButton(onPressed: () => store.setAllTabCurrencies('BDT'), child: const Text('সব ৳ টাকা', style: TextStyle(fontSize: 11))),
-                  const SizedBox(width: 8),
-                  OutlinedButton(onPressed: () => store.setAllTabCurrencies('SAR'), child: const Text('সব ﷼ রিয়াল', style: TextStyle(fontSize: 11))),
+                  const Text('💱 প্রতি ট্যাবের মুদ্রা', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  Row(
+                    children: [
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: () => store.setAllTabCurrencies('BDT'),
+                        child: const Text('সব ৳', style: TextStyle(fontSize: 11.5)),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: () => store.setAllTabCurrencies('SAR'),
+                        child: const Text('সব ﷼', style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               ...sections.map((s) {
                 final cur = store.currencyCode(s.$1);
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.only(bottom: 8),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(s.$2, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      Text(s.$2, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                       SegmentedButton<String>(
                         showSelectedIcon: false,
                         segments: const [
@@ -239,21 +399,31 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
 
-        const SizedBox(height: 12),
-
-        // ৪. মাসিক বাজেট, ক্যাটাগরি বাজেট ও কাস্টম ক্যাটাগরি (ফোল্ডিং)
-        GlassCard(
-          themeMode: store.activeTheme,
-          padding: EdgeInsets.zero,
-          child: ExpansionTile(
-            shape: const Border(),
-            title: const Text('📊 বাজেট লিমিট ও কাস্টম ক্যাটাগরি', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+  void _showBudgetSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => AnimatedBuilder(
+        animation: store,
+        builder: (ctx, _) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.65,
+          maxChildSize: 0.9,
+          builder: (_, scrollCtrl) => ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
             children: [
+              const Text('📊 বাজেট ও ক্যাটাগরি', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('মোট মাসিক বাজেট'),
+                title: const Text('মোট মাসিক বাজেট', style: TextStyle(fontWeight: FontWeight.bold)),
                 trailing: TextButton(
                   onPressed: () => _showBudgetDialog(context),
                   child: Text(store.monthlyBudget > 0 ? store.formatAmount(store.monthlyBudget) : 'সেট করুন'),
@@ -263,7 +433,7 @@ class SettingsScreen extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('ক্যাটাগরি বাজেট', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  const Text('ক্যাটাগরি বাজেট', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
                   TextButton.icon(
                     onPressed: () => _showAddCategoryDialog(context),
                     icon: const Icon(Icons.add, size: 16),
@@ -286,31 +456,46 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
 
-        const SizedBox(height: 12),
-
-        // ৫. নিরাপত্তা: পিন লক ও ফিঙ্গারপ্রিন্ট (ফোল্ডিং)
-        GlassCard(
-          themeMode: store.activeTheme,
-          padding: EdgeInsets.zero,
-          child: ExpansionTile(
-            shape: const Border(),
-            title: const Text('🔒 নিরাপত্তা • পিন ও বায়োমেট্রিক লক', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+  void _showSecuritySheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => AnimatedBuilder(
+        animation: store,
+        builder: (ctx, _) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const Text('🔒 নিরাপত্তা সেটিংস', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
               if (store.pinHash.isEmpty)
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () => _showPinSetupDialog(context),
-                    icon: const Icon(Icons.lock_outline),
-                    label: const Text('৪-ডিজিট পিন সেট করুন'),
-                  ),
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _showPinSetupDialog(context);
+                  },
+                  icon: const Icon(Icons.lock_outline),
+                  label: const Text('৪-ডিজিট পিন সেট করুন'),
                 )
               else ...[
                 Row(
                   children: [
-                    Expanded(child: FilledButton(onPressed: store.lockApp, child: const Text('এখনই লক করুন'))),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          store.lockApp();
+                        },
+                        child: const Text('এখনই লক করুন'),
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton(
@@ -322,69 +507,66 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('👆 ফিঙ্গারপ্রিন্ট / Face ID আনলক', style: TextStyle(fontSize: 13)),
+                  title: const Text('👆 ফিঙ্গারপ্রিন্ট / Face ID আনলক', style: TextStyle(fontSize: 13.5)),
                   value: store.biometricEnabled,
                   onChanged: store.toggleBiometric,
                 ),
               ],
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('🕶️ মিনিমাইজে ব্যালেন্স লুকান (Stealth)', style: TextStyle(fontSize: 13)),
+                title: const Text('🕶️ মিনিমাইজে ব্যালেন্স লুকান (Stealth)', style: TextStyle(fontSize: 13.5)),
                 value: store.stealthMode,
                 onChanged: store.toggleStealthMode,
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
 
-        const SizedBox(height: 12),
-
-        // ৬. ব্যাকআপ ও রিস্টোর (JSON + CSV)
-        GlassCard(
-          themeMode: store.activeTheme,
-          padding: EdgeInsets.zero,
-          child: ExpansionTile(
-            shape: const Border(),
-            title: const Text('💾 ব্যাকআপ, রিস্টোর ও CSV এক্সপোর্ট', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => _importJsonBackup(context),
-                      icon: const Icon(Icons.upload_file_rounded, size: 18),
-                      label: const Text('JSON রিস্টোর'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => store.exportAndShareBackup(),
-                      icon: const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('ব্যাকআপ সেভ'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () => store.exportExpensesCsv(),
-                  icon: const Icon(Icons.table_chart_outlined, size: 18),
-                  label: const Text('লেনদেন CSV এক্সপোর্ট করুন'),
-                ),
-              ),
-            ],
-          ),
+  void _showBackupSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('💾 ব্যাকআপ, রিস্টোর ও এক্সপোর্ট', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _importJsonBackup(context);
+              },
+              icon: const Icon(Icons.upload_file_rounded, size: 18),
+              label: const Text('JSON ব্যাকআপ রিস্টোর করুন'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                store.exportAndShareBackup();
+              },
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: const Text('JSON ব্যাকআপ ফাইল সেভ / শেয়ার'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                store.exportExpensesCsv();
+              },
+              icon: const Icon(Icons.table_chart_outlined, size: 18),
+              label: const Text('লেনদেন CSV এক্সপোর্ট করুন'),
+            ),
+          ],
         ),
-
-        const SizedBox(height: 22),
-        const Center(
-          child: Text('Powered by জাহিদ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey)),
-        ),
-      ],
+      ),
     );
   }
 
@@ -403,27 +585,6 @@ class SettingsScreen extends StatelessWidget {
         );
       }
     } catch (_) {}
-  }
-
-  void _showRepoDialog(BuildContext context) {
-    final ctrl = TextEditingController(text: store.githubRepo);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('গিটহাব রিপোজিটরি'),
-        content: TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'username/repo-name')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
-          FilledButton(
-            onPressed: () {
-              store.setGithubRepo(ctrl.text);
-              Navigator.pop(ctx);
-            },
-            child: const Text('সেভ'),
-          ),
-        ],
-      ),
-    );
   }
 
   void _showAddCategoryDialog(BuildContext context) {

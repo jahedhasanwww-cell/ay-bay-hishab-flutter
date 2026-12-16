@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "916558198797",
+    "project_id": "ay-bay-hishab-f0e3b",
+    "storage_bucket": "ay-bay-hishab-f0e3b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:916558198797:android:14d41949569ee94245bd44",
+        "android_client_info": {
+          "package_name": "com.jahid.aybay.ay_bay_hishab"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "916558198797-4bjhc7t89936hb4icl04onjpokrgk6rr.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.jahid.aybay.ay_bay_hishab",
+            "certificate_hash": "01171f3f2d12ab98b77c812db37c87853b9eaaf7"
+          }
+        },
+        {
+          "client_id": "916558198797-09fr7lm48mn57as8rffi3eto75d2hia8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDWxknqOHXFIWeQDCW2qfDPovbmd-0KswU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "916558198797-09fr7lm48mn57as8rffi3eto75d2hia8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

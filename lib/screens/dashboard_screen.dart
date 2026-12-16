@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../models/finance_models.dart';
+import '../services/cloud_sync_service.dart';
 import '../services/update_manager.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
@@ -26,7 +27,7 @@ class DashboardScreen extends StatelessWidget {
     final preset = accentPresetFor(store.activeColor);
     final wallets = store.filteredWalletBalances;
     final alerts = store.categoryBudgetAlerts;
-    final recent = store.filteredMonthExpenses.take(6).toList();
+    final recent = store.filteredMonthExpenses.take(4).toList();
     final updater = UpdateManager.instance;
     final months = ['all', ...store.availableMonths];
     final activeMonth = months.contains(store.selectedMonth) ? store.selectedMonth : 'all';
@@ -36,51 +37,53 @@ class DashboardScreen extends StatelessWidget {
         await Future.wait([
           store.fetchLiveRates(),
           updater.checkForUpdate(store.githubRepo, silent: true),
+          CloudSyncService.instance.syncNow(),
         ]);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 108),
         children: [
-          // ইন-অ্যাপ আপডেট ব্যানার (নতুন ভার্সন বা ডাউনলোড চললে দেখাবে)
+          // ইন-অ্যাপ আপডেট ব্যানার (নতুন ভার্সন বা ডাউনলোড চললে)
           AnimatedBuilder(
             animation: updater,
             builder: (ctx, _) {
               if (!updater.hasUpdate && !updater.isDownloading) return const SizedBox.shrink();
               final pct = (updater.progress * 100).round();
               return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.only(bottom: 10),
                 child: GlassCard(
                   themeMode: store.activeTheme,
                   borderColor: preset.color,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                  borderRadius: 16,
                   onTap: () => showInAppUpdateDialog(context),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.system_update_rounded, color: preset.color, size: 20),
+                          Icon(Icons.system_update_rounded, color: preset.color, size: 19),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               updater.isDownloading
-                                  ? 'আপডেট ডাউনলোড হচ্ছে ($pct%) — ট্যাপ করে দেখুন'
+                                  ? 'আপডেট ডাউনলোড হচ্ছে ($pct%) — ট্যাপ করুন'
                                   : updater.readyApkPath != null
                                       ? 'আপডেট v${updater.latestVersion} প্রস্তুত! ইনস্টল করুন'
                                       : 'নতুন আপডেট v${updater.latestVersion} এসেছে! ট্যাপ করুন',
-                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                             ),
                           ),
                           const Icon(Icons.chevron_right_rounded, size: 18),
                         ],
                       ),
                       if (updater.isDownloading) ...[
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(6),
                           child: LinearProgressIndicator(
                             value: updater.totalBytes > 0 ? updater.progress : null,
-                            minHeight: 5,
+                            minHeight: 4,
                           ),
                         ),
                       ],
@@ -91,11 +94,11 @@ class DashboardScreen extends StatelessWidget {
             },
           ),
 
-          // ১. হিরো ব্যালেন্স কার্ড (মাস ফিল্টার + LTR-নিরাপদ রিয়াল ও নিচে ব্র্যাকেটে টাকা)
+          // ১. কমপ্যাক্ট ফ্ল্যাগশিপ হিরো ব্যালেন্স কার্ড (আয়-ব্যয় ও ওয়ালেট একসাথে সাজানো)
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(26),
+              borderRadius: BorderRadius.circular(24),
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -103,23 +106,23 @@ class DashboardScreen extends StatelessWidget {
               ),
               boxShadow: [
                 BoxShadow(
-                  color: preset.color.withAlpha(85),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
+                  color: preset.color.withAlpha(78),
+                  blurRadius: 18,
+                  offset: const Offset(0, 7),
                 ),
               ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // উপরের সারি: মাস নির্বাচন ড্রপডাউন + মোট সম্পদ ব্যাজ
+                // টপ রো: মাস নির্বাচন + মোট সম্পদ পিল
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
                       decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(32),
-                        borderRadius: BorderRadius.circular(14),
+                        color: Colors.white.withAlpha(30),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
@@ -127,7 +130,7 @@ class DashboardScreen extends StatelessWidget {
                           isDense: true,
                           dropdownColor: const Color(0xFF0F172A),
                           iconEnabledColor: Colors.white,
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
                           items: months
                               .map((m) => DropdownMenuItem(
                                     value: m,
@@ -143,105 +146,175 @@ class DashboardScreen extends StatelessWidget {
                     const Spacer(),
                     InkWell(
                       onTap: () => Navigator.push(context, fastSlideRoute(ToolsScreen(store: store, initialSection: 2))),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(14),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.white.withAlpha(30),
-                          borderRadius: BorderRadius.circular(16),
+                          color: Colors.white.withAlpha(28),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: Text(
                             'সম্পদ: ${store.formatAmount(store.netWorth, section: 'home')}',
-                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                            style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
                           ),
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
+
+                // ব্যালেন্স লেবেল + চোখ বাটন
                 Row(
                   children: [
                     Text(
                       activeMonth == 'all' ? 'নিট ব্যালেন্স (সব মাস)' : 'নিট ব্যালেন্স (${store.formatMonthLabel(activeMonth)})',
-                      style: const TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w500),
+                      style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(width: 6),
                     InkWell(
                       onTap: store.toggleHideBalances,
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(16),
                       child: Padding(
-                        padding: const EdgeInsets.all(3),
+                        padding: const EdgeInsets.all(2),
                         child: Icon(
                           store.hideBalances ? Icons.visibility_off_rounded : Icons.visibility_rounded,
                           color: Colors.white,
-                          size: 17,
+                          size: 16,
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                // মূল রিয়াল এক লাইনে + ব্র্যাকেটের বাংলা টাকা নিচে পরিষ্কারভাবে
+                const SizedBox(height: 2),
                 MoneyDisplay(
                   primaryText: store.formatAmount(store.filteredNetCash, section: 'home'),
                   bdtSubText: store.bdtSubtitle(store.filteredNetCash, section: 'home'),
                   primaryStyle: const TextStyle(
                     color: Colors.white,
-                    fontSize: 30,
+                    fontSize: 27,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
+                    letterSpacing: -0.3,
                   ),
                   subStyle: TextStyle(
-                    color: Colors.white.withAlpha(215),
-                    fontSize: 15,
+                    color: Colors.white.withAlpha(210),
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 14),
+
+                const SizedBox(height: 11),
+
+                // আয় ও খরচ ইনলাইন বাটন-কার্ড (এক ক্লিকেই আয়/খরচ যোগ + মোট পরিমাণ দেখা)
                 Row(
                   children: [
                     Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () => showAddEntryBottomSheet(context, store, initialType: 'income'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white.withAlpha(42),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: InkWell(
+                        onTap: () => showAddEntryBottomSheet(context, store, initialType: 'income'),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withAlpha(32),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981).withAlpha(65),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.arrow_downward_rounded, color: Colors.white, size: 14),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('আয় (+)', style: TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                                    Directionality(
+                                      textDirection: TextDirection.ltr,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          store.formatAmount(store.filteredIncome),
+                                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        icon: const Icon(Icons.arrow_downward_rounded, size: 17),
-                        label: const Text('আয় (+)', style: TextStyle(fontWeight: FontWeight.bold)),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () => showAddEntryBottomSheet(context, store, initialType: 'expense'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.black.withAlpha(65),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: InkWell(
+                        onTap: () => showAddEntryBottomSheet(context, store, initialType: 'expense'),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withAlpha(56),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF43F5E).withAlpha(75),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 14),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('খরচ (−)', style: TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                                    Directionality(
+                                      textDirection: TextDirection.ltr,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          store.formatAmount(store.filteredExpense),
+                                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        icon: const Icon(Icons.arrow_upward_rounded, size: 17),
-                        label: const Text('খরচ (−)', style: TextStyle(fontWeight: FontWeight.bold)),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                // ৪টি ওয়ালেট (২×২ ক্লিন গ্রিড যাতে সংখ্যা কখনো কাটা না পড়ে)
+
+                const SizedBox(height: 9),
+
+                // ৪টি ওয়ালেট স্লিম বার
                 Row(
                   children: [
                     _walletChip('💵 ক্যাশ', store.formatAmount(wallets['ক্যাশ'] ?? 0)),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     _walletChip('📱 বিকাশ', store.formatAmount(wallets['বিকাশ'] ?? 0)),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     _walletChip('📲 নগদ', store.formatAmount(wallets['নগদ'] ?? 0)),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     _walletChip('🏦 ব্যাংক', store.formatAmount(wallets['ব্যাংক'] ?? 0)),
                   ],
                 ),
@@ -249,58 +322,7 @@ class DashboardScreen extends StatelessWidget {
             ),
           ),
 
-          const SizedBox(height: 12),
-
-          // ২. আয় ও খরচের সারাংশ কার্ড (সিলেক্টেড মাস অনুযায়ী)
-          Row(
-            children: [
-              Expanded(
-                child: GlassCard(
-                  themeMode: store.activeTheme,
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('মোট আয় (+)', style: TextStyle(fontSize: 12, color: Color(0xFF10B981), fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 4),
-                      MoneyDisplay(
-                        primaryText: store.formatAmount(store.filteredIncome),
-                        primaryStyle: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: Theme.of(context).textTheme.bodyLarge?.color,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GlassCard(
-                  themeMode: store.activeTheme,
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('মোট খরচ (−)', style: TextStyle(fontSize: 12, color: Color(0xFFF43F5E), fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 4),
-                      MoneyDisplay(
-                        primaryText: store.formatAmount(store.filteredExpense),
-                        primaryStyle: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: Theme.of(context).textTheme.bodyLarge?.color,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          // ২.৫ মাসিক বাজেট প্রগ্রেস বার (সেট করা থাকলে)
+          // মাসিক বাজেট প্রগ্রেস বার (সেট করা থাকলে)
           if (store.monthlyBudget > 0) ...[
             const SizedBox(height: 10),
             Builder(builder: (_) {
@@ -312,7 +334,8 @@ class DashboardScreen extends StatelessWidget {
               return GlassCard(
                 themeMode: store.activeTheme,
                 borderColor: isOver ? Colors.redAccent : (isWarn ? Colors.amber : null),
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                borderRadius: 16,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -320,14 +343,20 @@ class DashboardScreen extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          isOver ? '🚨 মাসিক বাজেট ছাড়িয়ে গেছে!' : '📊 মাসিক বাজেট ব্যবহার',
+                          isOver ? '🚨 মাসিক বাজেট ছাড়িয়ে গেছে!' : '📊 মাসিক বাজেট ($rawPct%)',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.bold,
                             color: isOver ? Colors.redAccent : (isWarn ? Colors.amber : null),
                           ),
                         ),
-                        Text('$rawPct%', style: TextStyle(fontWeight: FontWeight.w800, color: isOver ? Colors.redAccent : preset.color)),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            '${store.formatAmount(spent)} / ${store.formatAmount(store.monthlyBudget)}',
+                            style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w600),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -335,16 +364,8 @@ class DashboardScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                       child: LinearProgressIndicator(
                         value: pct,
-                        minHeight: 7,
+                        minHeight: 6,
                         color: isOver ? Colors.redAccent : (isWarn ? Colors.amber : preset.color),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Text(
-                        '${store.formatAmount(spent)} / ${store.formatAmount(store.monthlyBudget)}',
-                        style: const TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w600),
                       ),
                     ),
                   ],
@@ -354,84 +375,74 @@ class DashboardScreen extends StatelessWidget {
           ],
 
           if (alerts.isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             GlassCard(
               themeMode: store.activeTheme,
-              borderColor: Colors.amber.withAlpha(150),
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              borderColor: Colors.amber.withAlpha(140),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              borderRadius: 16,
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text('⚠️ ক্যাটাগরি বাজেট সতর্কতা (৮০%+)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.amber)),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: alerts
-                        .map((a) => Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text('${a['category']}: ${a['pct']}%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                            ))
-                        .toList(),
-                  ),
+                  const Text('⚠️ বাজেট সতর্কতা:', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.amber)),
+                  ...alerts.map((a) => Text('${a['category']} (${a['pct']}%)', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700))),
                 ],
               ),
             ),
           ],
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
-          // ৩. অ্যান্ড্রয়েড ফোল্ডার / মডিউল গ্রিড (সব নাম পুরো দেখা যাবে, স্মুথ ওপেন)
-          const Padding(
-            padding: EdgeInsets.only(left: 4, bottom: 10),
-            child: Text('📁 সব ফোল্ডার ও অপশন', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-          ),
+          // ২. অ্যান্ড্রয়েড ফোল্ডার গ্রিড (কমপ্যাক্ট ৪×২)
           GridView.count(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             crossAxisCount: 4,
-            mainAxisSpacing: 10,
+            mainAxisSpacing: 8,
             crossAxisSpacing: 8,
-            childAspectRatio: 0.84,
+            childAspectRatio: 0.92,
             children: [
-              _folderTile(context, '🧾', 'লেনদেন', const Color(0xFF3B82F6), () {
+              _folderTile(context, Icons.receipt_long_rounded, 'লেনদেন', const Color(0xFF3B82F6), () {
                 Navigator.push(context, fastSlideRoute(TransactionsScreen(store: store)));
               }),
-              _folderTile(context, '🤝', 'ধার-দেনা', const Color(0xFF10B981), () => onSelectTab(1)),
-              _folderTile(context, '📒', 'আমানত', const Color(0xFF8B5CF6), () {
+              _folderTile(context, Icons.people_alt_rounded, 'ধার-দেনা', const Color(0xFF10B981), () => onSelectTab(1)),
+              _folderTile(context, Icons.menu_book_rounded, 'আমানত', const Color(0xFF8B5CF6), () {
                 Navigator.push(context, fastSlideRoute(LedgerScreen(store: store)));
               }),
-              _folderTile(context, '🎯', 'সঞ্চয়', const Color(0xFFF59E0B), () => onSelectTab(2)),
-              _folderTile(context, '🏛️', 'জমি-সোনা', const Color(0xFFD97706), () {
-                Navigator.push(context, fastSlideRoute(SavingsAssetsScreen(store: store, initialSubTab: 1)));
+              _folderTile(context, Icons.savings_rounded, 'সঞ্চয়', const Color(0xFFF59E0B), () => onSelectTab(2)),
+              _folderTile(context, Icons.account_balance_rounded, 'জমি-সোনা', const Color(0xFFD97706), () {
+                Navigator.push(context, fastSlideRoute(SavingsAssetsScreen(store: store, initialSubTab: 2)));
               }),
-              _folderTile(context, '💱', 'কনভার্টার', const Color(0xFF06B6D4), () {
+              _folderTile(context, Icons.currency_exchange_rounded, 'কনভার্টার', const Color(0xFF06B6D4), () {
                 Navigator.push(context, fastSlideRoute(ToolsScreen(store: store, initialSection: 0)));
               }),
-              _folderTile(context, '🔁', 'রিকারিং', const Color(0xFFEC4899), () {
+              _folderTile(context, Icons.repeat_rounded, 'রিকারিং', const Color(0xFFEC4899), () {
                 Navigator.push(context, fastSlideRoute(ToolsScreen(store: store, initialSection: 1)));
               }),
-              _folderTile(context, '💎', 'সম্পদ', const Color(0xFF6366F1), () {
+              _folderTile(context, Icons.pie_chart_rounded, 'মোট সম্পদ', const Color(0xFF6366F1), () {
                 Navigator.push(context, fastSlideRoute(ToolsScreen(store: store, initialSection: 2)));
               }),
             ],
           ),
 
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
 
-          // ৪. সাম্প্রতিক লেনদেন
+          // ৩. সাম্প্রতিক লেনদেন (কমপ্যাক্ট ৪টি)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Padding(
-                padding: EdgeInsets.only(left: 4),
-                child: Text('সাম্প্রতিক লেনদেন', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                padding: EdgeInsets.only(left: 2),
+                child: Text('সাম্প্রতিক লেনদেন', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
               ),
               TextButton(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                 onPressed: () {
                   Navigator.push(context, fastSlideRoute(TransactionsScreen(store: store)));
                 },
-                child: const Text('সব দেখুন →'),
+                child: const Text('সব দেখুন →', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
               ),
             ],
           ),
@@ -439,13 +450,10 @@ class DashboardScreen extends StatelessWidget {
           if (recent.isEmpty)
             GlassCard(
               themeMode: store.activeTheme,
-              padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 16),
-              child: const Column(
-                children: [
-                  Icon(Icons.account_balance_wallet_outlined, size: 40, color: Colors.grey),
-                  SizedBox(height: 8),
-                  Text('এই সময়কালে কোনো লেনদেন নেই', style: TextStyle(fontWeight: FontWeight.w600)),
-                ],
+              padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+              borderRadius: 18,
+              child: const Center(
+                child: Text('এই সময়কালে কোনো লেনদেন নেই', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.grey)),
               ),
             )
           else
@@ -458,22 +466,22 @@ class DashboardScreen extends StatelessWidget {
   Widget _walletChip(String label, String value) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         decoration: BoxDecoration(
-          color: Colors.black.withAlpha(48),
-          borderRadius: BorderRadius.circular(12),
+          color: Colors.black.withAlpha(46),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 9.5)),
-            const SizedBox(height: 2),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 9)),
+            const SizedBox(height: 1),
             Directionality(
               textDirection: TextDirection.ltr,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text(value, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                child: Text(value, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold)),
               ),
             ),
           ],
@@ -482,28 +490,28 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _folderTile(BuildContext context, String emoji, String title, Color color, VoidCallback onTap) {
+  Widget _folderTile(BuildContext context, IconData icon, String title, Color color, VoidCallback onTap) {
     return GlassCard(
       themeMode: store.activeTheme,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-      borderRadius: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+      borderRadius: 16,
       onTap: onTap,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 36,
-            height: 36,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
-              color: color.withAlpha(36),
-              borderRadius: BorderRadius.circular(12),
+              color: color.withAlpha(32),
+              borderRadius: BorderRadius.circular(11),
             ),
-            child: Center(child: Text(emoji, style: const TextStyle(fontSize: 18))),
+            child: Icon(icon, color: color, size: 19),
           ),
           const SizedBox(height: 5),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(title, maxLines: 1, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+            child: Text(title, maxLines: 1, style: const TextStyle(fontSize: 10.8, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -512,36 +520,37 @@ class DashboardScreen extends StatelessWidget {
 
   Widget _txTile(BuildContext context, ExpenseEntry entry) {
     final isInc = entry.type == 'income';
+    final color = isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 7),
       child: Dismissible(
         key: ValueKey('dash_tx_${entry.id}'),
         direction: DismissDirection.endToStart,
         confirmDismiss: (_) => _confirmDelete(context, entry.name),
         background: Container(
           alignment: Alignment.centerRight,
-          padding: const EdgeInsets.only(right: 20),
-          decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(18)),
+          padding: const EdgeInsets.only(right: 18),
+          decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(16)),
           child: const Icon(Icons.delete_outline, color: Colors.white),
         ),
         onDismissed: (_) => store.deleteExpense(entry.id),
         child: GlassCard(
           themeMode: store.activeTheme,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          borderRadius: 18,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          borderRadius: 16,
           onTap: () => showAddEntryBottomSheet(context, store, existing: entry),
           child: Row(
             children: [
               CircleAvatar(
-                radius: 19,
-                backgroundColor: (isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E)).withAlpha(34),
+                radius: 17,
+                backgroundColor: color.withAlpha(32),
                 child: Icon(
                   isInc ? Icons.arrow_downward_rounded : Icons.receipt_long_rounded,
-                  color: isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E),
-                  size: 18,
+                  color: color,
+                  size: 16,
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -549,21 +558,20 @@ class DashboardScreen extends StatelessWidget {
                     Row(
                       children: [
                         Flexible(
-                          child: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                          child: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                         ),
                         if (entry.receiptBase64.isNotEmpty) ...[
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 4),
                           InkWell(
                             onTap: () => _showReceiptDialog(context, entry),
-                            child: const Text('📷', style: TextStyle(fontSize: 13)),
+                            child: const Text('📷', style: TextStyle(fontSize: 12)),
                           ),
                         ],
                       ],
                     ),
-                    const SizedBox(height: 2),
                     Text(
                       '${entry.category} • ${entry.wallet} • ${entry.date}',
-                      style: TextStyle(fontSize: 11, color: Theme.of(context).textTheme.bodySmall?.color?.withAlpha(170)),
+                      style: TextStyle(fontSize: 10.5, color: Theme.of(context).textTheme.bodySmall?.color?.withAlpha(165)),
                     ),
                   ],
                 ),
@@ -572,11 +580,7 @@ class DashboardScreen extends StatelessWidget {
                 textDirection: TextDirection.ltr,
                 child: Text(
                   '${isInc ? '+' : '-'}${store.formatAmount(entry.amount)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13.5,
-                    color: isInc ? const Color(0xFF10B981) : const Color(0xFFF43F5E),
-                  ),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: color),
                 ),
               ),
             ],
