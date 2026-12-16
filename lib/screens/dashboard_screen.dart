@@ -441,8 +441,8 @@ class DashboardScreen extends StatelessWidget {
               _folderTile(context, Icons.event_repeat_rounded, 'মাসিক অটো', const Color(0xFFEC4899), () {
                 Navigator.push(context, fastSlideRoute(ToolsScreen(store: store, initialSection: 1)));
               }),
-              _folderTile(context, Icons.pie_chart_rounded, 'মোট সম্পদ', const Color(0xFF6366F1), () {
-                Navigator.push(context, fastSlideRoute(ToolsScreen(store: store, initialSection: 2)));
+              _folderTile(context, Icons.swap_horiz_rounded, 'ট্রান্সফার', const Color(0xFF0EA5E9), () {
+                _showWalletTransferSheet(context);
               }),
             ],
           ),
