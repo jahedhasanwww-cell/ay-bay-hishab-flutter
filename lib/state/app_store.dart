@@ -191,6 +191,7 @@ class AppStore extends ChangeNotifier {
   void setSelectedMonth(String ym) {
     selectedMonth = ym;
     HapticFeedback.selectionClick();
+    save(syncCloud: false);
     notifyListeners();
   }
 
@@ -1144,6 +1145,7 @@ class AppStore extends ChangeNotifier {
       map['stealthMode'] = stealthMode;
       map['githubRepo'] = githubRepo;
       map['guestModeSkippedLogin'] = guestModeSkippedLogin;
+      map['selectedMonth'] = selectedMonth;
     }
     return map;
   }
@@ -1306,6 +1308,9 @@ class AppStore extends ChangeNotifier {
         githubRepo = p['githubRepo'];
       }
       guestModeSkippedLogin = p['guestModeSkippedLogin'] == true;
+      if (p['selectedMonth'] is String && (p['selectedMonth'] as String).isNotEmpty) {
+        selectedMonth = p['selectedMonth'];
+      }
     }
     _nextId = maxId + 1;
     _ensureAllPersonSerials();
