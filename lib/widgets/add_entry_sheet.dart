@@ -293,7 +293,7 @@ class _AddEntrySheetContentState extends State<_AddEntrySheetContent> {
                 contentPadding: EdgeInsets.zero,
                 value: _isRecurring,
                 onChanged: (v) => setState(() => _isRecurring = v ?? false),
-                title: const Text('প্রতি মাসে এই তারিখে অটো যোগ হবে (রিকারিং বিল)', style: TextStyle(fontSize: 13)),
+                title: const Text('প্রতি মাসে এই তারিখে অটো যোগ হবে (মাসিক অটো)', style: TextStyle(fontSize: 13)),
               ),
             ],
             if (_error != null) ...[

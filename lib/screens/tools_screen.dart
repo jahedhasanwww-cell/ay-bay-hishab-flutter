@@ -54,7 +54,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
             backgroundColor: Colors.transparent,
             appBar: AppBar(
               backgroundColor: Colors.transparent,
-              title: const Text('🧰 টুলস ও সামগ্রিক সম্পদ', style: TextStyle(fontWeight: FontWeight.bold)),
+              title: const Text('🧰 টুলস ও মাসিক অটো', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
             body: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
@@ -182,10 +182,10 @@ class _ToolsScreenState extends State<ToolsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('🔁 সক্রিয় মাসিক রিকারিং বিল', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                      const Text('🔁 মাসিক অটো আয়-খরচ (প্রতি মাসে অটো যোগ)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       if (store.recurringRules.isEmpty)
-                        const Text('কোনো রিকারিং বিল সেট করা নেই। নতুন এন্ট্রি ফর্ম থেকে "প্রতি মাসে অটো যোগ হবে" টিক দিয়ে যোগ করুন।', style: TextStyle(fontSize: 12, color: Colors.grey))
+                        const Text('কোনো মাসিক অটো বিল সেট করা নেই। যেমন: বাসা ভাড়া, ওয়াইফাই বিল বা বেতন প্রতি মাসে নির্দিষ্ট তারিখে অটো যোগ করতে নতুন এন্ট্রি ফর্মে টিক দিন।', style: TextStyle(fontSize: 12, color: Colors.grey))
                       else
                         ...store.recurringRules.map((r) => ListTile(
                               contentPadding: EdgeInsets.zero,
