@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../state/app_store.dart';
 import '../theme/app_themes.dart';
+import 'total_assets_screen.dart';
 
 class ToolsScreen extends StatefulWidget {
   final AppStore store;
@@ -128,37 +129,43 @@ class _ToolsScreenState extends State<ToolsScreen> {
                 const SizedBox(height: 14),
                 GlassCard(
                   themeMode: store.activeTheme,
+                  onTap: () => Navigator.push(context, fastSlideRoute(TotalAssetsScreen(store: store))),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('💎 সামগ্রিক সম্পদ (Net Worth)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('💎 মোট সম্পদ (স্বতন্ত্র)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                          Text('${store.assets.length}টি আইটেম →', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF6366F1))),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       MoneyDisplay(
-                        primaryText: store.formatAmount(store.netWorth, section: 'home'),
-                        bdtSubText: store.bdtSubtitle(store.netWorth, section: 'home'),
+                        primaryText: store.formatAmount(store.totalAssets, section: 'assets'),
+                        bdtSubText: store.bdtSubtitle(store.totalAssets, section: 'assets'),
                         primaryStyle: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w800,
                           color: Theme.of(context).textTheme.bodyLarge?.color,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      _rowLine('হাতে নগদ ব্যালেন্স', store.formatAmount(store.netCashBalance)),
-                      _rowLine('মোট সঞ্চয় (+)', store.formatAmount(store.netSavings, section: 'savings')),
-                      _rowLine('স্থায়ী সম্পদ (+)', store.formatAmount(store.totalAssets, section: 'assets')),
-                      _rowLine('মোট পাওনা (+)', store.formatAmount(store.totalReceivableAll, section: 'dues'), color: const Color(0xFF10B981)),
-                      _rowLine('মোট দেনা (−)', '-${store.formatAmount(store.totalPayableAll, section: 'dues')}', color: const Color(0xFFF43F5E)),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'জমি, স্বর্ণ, গরু, ব্যক্তিগত পাওনা ও অন্যান্য সম্পদ এখানে আলাদাভাবে হিসাব করা হয়।',
+                        style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                      ),
                       const SizedBox(height: 10),
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
                           onPressed: () {
-                            final msg = '''📊 আয়-ব্যয়ের হিসাব রিপোর্ট (${store.todayStr()})
+                            final msg = '''📊 আয়-ব্যয়ের সারসংক্ষেপ (${store.todayStr()})
 • নিট ব্যালেন্স: ${store.formatAmount(store.netCashBalance)}
 • মোট আয়: ${store.formatAmount(store.totalIncome)}
 • মোট খরচ: ${store.formatAmount(store.totalExpense)}
 • মোট সঞ্চয়: ${store.formatAmount(store.netSavings, section: 'savings')}
-• সামগ্রিক সম্পদ (Net Worth): ${store.formatAmount(store.netWorth)}
+• মোট সম্পদ (আলাদা): ${store.formatAmount(store.totalAssets, section: 'assets')}
 — Powered by জাহিদ''';
                             Share.share(msg);
                           },

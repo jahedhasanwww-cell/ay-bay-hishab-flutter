@@ -321,8 +321,8 @@ class AppStore extends ChangeNotifier {
       .where((d) => !d.paid && d.type == 'payable')
       .fold(0.0, (s, d) => s + d.remaining);
 
-  double get netWorth =>
-      netCashBalance + netSavings + totalAssets + totalReceivableAll - totalPayableAll;
+  // মোট সম্পদ সম্পূর্ণ স্বতন্ত্র — শুধু "মোট সম্পদ" ট্যাবে যোগ করা সম্পদের যোগফল
+  double get netWorth => totalAssets;
 
   List<Map<String, dynamic>> get categoryBudgetAlerts {
     final ym = selectedMonth == 'all' ? currentMonthKey() : selectedMonth;
@@ -968,10 +968,27 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addAsset(String type, String name, double value, String qty, String date) {
+  void addAsset(
+    String type,
+    String name,
+    double value,
+    String qty,
+    String date, {
+    String personOrLocation = '',
+    String details = '',
+  }) {
     assets.insert(
       0,
-      AssetItem(id: _genId(), type: type, name: name.trim(), value: value, qty: qty.trim(), date: date),
+      AssetItem(
+        id: _genId(),
+        type: type,
+        name: name.trim(),
+        value: value,
+        qty: qty.trim(),
+        personOrLocation: personOrLocation.trim(),
+        details: details.trim(),
+        date: date,
+      ),
     );
     HapticFeedback.lightImpact();
     save();
@@ -986,6 +1003,14 @@ class AppStore extends ChangeNotifier {
 
   void deleteAsset(int id) {
     assets.removeWhere((a) => a.id == id);
+    save();
+    notifyListeners();
+  }
+
+  void restoreAsset(AssetItem asset) {
+    if (assets.any((a) => a.id == asset.id)) return;
+    assets.insert(0, asset);
+    HapticFeedback.lightImpact();
     save();
     notifyListeners();
   }

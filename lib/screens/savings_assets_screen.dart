@@ -5,7 +5,7 @@ import '../theme/app_themes.dart';
 
 class SavingsAssetsScreen extends StatefulWidget {
   final AppStore store;
-  final int initialSubTab; // 0 = savings, 1 = sinking funds (goals), 2 = assets
+  final int initialSubTab; // 0 = savings, 1 = sinking funds (goals)
 
   const SavingsAssetsScreen({
     super.key,
@@ -19,12 +19,11 @@ class SavingsAssetsScreen extends StatefulWidget {
 
 class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
   late int _subTab;
-  bool _loadingMetals = false;
 
   @override
   void initState() {
     super.initState();
-    _subTab = widget.initialSubTab.clamp(0, 2);
+    _subTab = widget.initialSubTab.clamp(0, 1);
   }
 
   @override
@@ -43,7 +42,6 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
               segments: const [
                 ButtonSegment(value: 0, label: Text('সঞ্চয়', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
                 ButtonSegment(value: 1, label: Text('লক্ষ্য', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
-                ButtonSegment(value: 2, label: Text('জমি-সোনা', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
               ],
               selected: {_subTab},
               onSelectionChanged: (s) => setState(() => _subTab = s.first),
@@ -51,16 +49,14 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
             const SizedBox(height: 12),
             if (_subTab == 0)
               ..._buildSavingsView(context, store)
-            else if (_subTab == 1)
-              ..._buildGoalsView(context, store)
             else
-              ..._buildAssetsView(context, store),
+              ..._buildGoalsView(context, store),
           ],
         );
 
         if (!isStandalone) return content;
 
-        final titles = const ['সঞ্চয়', 'সঞ্চয় লক্ষ্য', 'জমি, সোনা ও সম্পদ'];
+        final titles = const ['সঞ্চয়', 'সঞ্চয় লক্ষ্য'];
         return AppBackground(
           themeMode: store.activeTheme,
           accentKey: store.activeColor,
@@ -293,115 +289,6 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
     ];
   }
 
-  List<Widget> _buildAssetsView(BuildContext context, AppStore store) {
-    return [
-      GlassCard(
-        themeMode: store.activeTheme,
-        padding: const EdgeInsets.all(15),
-        borderRadius: 20,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('মোট জমি, সোনা ও স্থায়ী সম্পদ', style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 3),
-            MoneyDisplay(
-              primaryText: store.formatAmount(store.totalAssets, section: 'assets'),
-              bdtSubText: store.bdtSubtitle(store.totalAssets, section: 'assets'),
-              primaryStyle: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: Color(0xFFF59E0B)),
-            ),
-            const Divider(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'সোনা/ভরি: ${store.goldPerBhoriBdt > 0 ? '৳${store.goldPerBhoriBdt.toStringAsFixed(0)}' : '—'}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFF59E0B)),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'রুপা/ভরি: ${store.silverPerBhoriBdt > 0 ? '৳${store.silverPerBhoriBdt.toStringAsFixed(0)}' : '—'}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'লাইভ রেট আপডেট',
-                  onPressed: _loadingMetals
-                      ? null
-                      : () async {
-                          setState(() => _loadingMetals = true);
-                          await store.fetchLiveRates();
-                          if (mounted) setState(() => _loadingMetals = false);
-                        },
-                  icon: _loadingMetals
-                      ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.refresh_rounded, size: 18),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 10),
-      FilledButton.icon(
-        onPressed: () => _showAssetSheet(context, store),
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        ),
-        icon: const Icon(Icons.add_business_outlined, size: 19),
-        label: const Text('+ নতুন সম্পদ যোগ করুন', style: TextStyle(fontWeight: FontWeight.bold)),
-      ),
-      const SizedBox(height: 12),
-      if (store.assets.isEmpty)
-        GlassCard(
-          themeMode: store.activeTheme,
-          padding: const EdgeInsets.all(22),
-          child: const Center(child: Text('এখনো কোনো সম্পদ যোগ করা হয়নি।', style: TextStyle(color: Colors.grey))),
-        )
-      else
-        ...store.assets.map((a) => Padding(
-              padding: const EdgeInsets.only(bottom: 7),
-              child: GlassCard(
-                themeMode: store.activeTheme,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                borderRadius: 16,
-                onTap: () => _showAssetSheet(context, store, existing: a),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 16,
-                      backgroundColor: const Color(0xFFF59E0B).withAlpha(32),
-                      child: const Icon(Icons.account_balance_rounded, color: Color(0xFFF59E0B), size: 16),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                          Text('${a.type}${a.qty.isNotEmpty ? ' • ${a.qty}' : ''} • ${a.date}', style: const TextStyle(fontSize: 10.5, color: Colors.grey)),
-                        ],
-                      ),
-                    ),
-                    Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Text(store.formatAmount(a.value, section: 'assets'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Color(0xFFF59E0B))),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: 'মুছুন',
-                      onPressed: () => _confirmDelete(context, a.name, () => store.deleteAsset(a.id)),
-                      icon: const Icon(Icons.delete_outline, size: 17, color: Colors.redAccent),
-                    ),
-                  ],
-                ),
-              ),
-            )),
-    ];
-  }
-
   void _confirmDelete(BuildContext context, String label, VoidCallback onConfirm) {
     showDialog(
       context: context,
@@ -575,65 +462,4 @@ class _SavingsAssetsScreenState extends State<SavingsAssetsScreen> {
     );
   }
 
-  void _showAssetSheet(BuildContext context, AppStore store, {AssetItem? existing}) {
-    const types = ['জমি', 'সোনা', 'বাড়ি', 'গাড়ি', 'বিনিয়োগ', 'অন্যান্য'];
-    String type = existing?.type ?? 'জমি';
-    if (!types.contains(type)) type = 'অন্যান্য';
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final valCtrl = TextEditingController(text: existing != null ? existing.value.toString() : '');
-    final qtyCtrl = TextEditingController(text: existing?.qty ?? '');
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(existing != null ? 'সম্পদ এডিট করুন' : 'নতুন সম্পদ যোগ করুন', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: type,
-                decoration: const InputDecoration(labelText: 'সম্পদের ধরন', border: OutlineInputBorder(), isDense: true),
-                items: types.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                onChanged: (v) => setS(() => type = v ?? 'জমি'),
-              ),
-              const SizedBox(height: 10),
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'বিবরণ / নাম', border: OutlineInputBorder(), isDense: true)),
-              const SizedBox(height: 10),
-              TextField(controller: valCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'বর্তমান মূল্য', border: OutlineInputBorder(), isDense: true)),
-              const SizedBox(height: 10),
-              TextField(controller: qtyCtrl, decoration: const InputDecoration(labelText: 'পরিমাণ / নোট (ঐচ্ছিক)', border: OutlineInputBorder(), isDense: true)),
-              const SizedBox(height: 14),
-              FilledButton(
-                onPressed: () {
-                  final v = double.tryParse(valCtrl.text.trim()) ?? 0;
-                  if (nameCtrl.text.trim().isEmpty || v <= 0) return;
-                  if (existing != null) {
-                    store.updateAsset(AssetItem(
-                      id: existing.id,
-                      type: type,
-                      name: nameCtrl.text.trim(),
-                      value: v,
-                      qty: qtyCtrl.text.trim(),
-                      date: existing.date,
-                    ));
-                  } else {
-                    store.addAsset(type, nameCtrl.text, v, qtyCtrl.text, store.todayStr());
-                  }
-                  Navigator.pop(ctx);
-                },
-                child: Text(existing != null ? 'আপডেট করুন' : 'সেভ করুন'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

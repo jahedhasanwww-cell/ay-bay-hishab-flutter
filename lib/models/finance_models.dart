@@ -355,6 +355,8 @@ class AssetItem {
   final String name;
   final double value;
   final String qty;
+  final String personOrLocation;
+  final String details;
   final String date;
 
   const AssetItem({
@@ -363,8 +365,31 @@ class AssetItem {
     required this.name,
     required this.value,
     this.qty = '',
+    this.personOrLocation = '',
+    this.details = '',
     required this.date,
   });
+
+  AssetItem copyWith({
+    String? type,
+    String? name,
+    double? value,
+    String? qty,
+    String? personOrLocation,
+    String? details,
+    String? date,
+  }) {
+    return AssetItem(
+      id: id,
+      type: type ?? this.type,
+      name: name ?? this.name,
+      value: value ?? this.value,
+      qty: qty ?? this.qty,
+      personOrLocation: personOrLocation ?? this.personOrLocation,
+      details: details ?? this.details,
+      date: date ?? this.date,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -372,15 +397,19 @@ class AssetItem {
         'name': name,
         'value': value,
         'qty': qty,
+        'personOrLocation': personOrLocation,
+        'details': details,
         'date': date,
       };
 
   factory AssetItem.fromJson(Map<String, dynamic> j, int fallbackId) => AssetItem(
         id: (j['id'] is num) ? (j['id'] as num).toInt() : fallbackId,
-        type: (j['type'] ?? 'জমি').toString(),
+        type: (j['type'] ?? 'জমি / প্লট').toString(),
         name: (j['name'] ?? '').toString(),
         value: (j['value'] is num) ? (j['value'] as num).toDouble() : double.tryParse('${j['value']}') ?? 0,
         qty: (j['qty'] ?? '').toString(),
+        personOrLocation: (j['personOrLocation'] ?? '').toString(),
+        details: (j['details'] ?? '').toString(),
         date: (j['date'] ?? _todayStr()).toString(),
       );
 }

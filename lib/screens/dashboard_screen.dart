@@ -8,7 +8,7 @@ import '../theme/app_themes.dart';
 import '../widgets/add_entry_sheet.dart';
 import '../widgets/update_dialog.dart';
 import 'ledger_screen.dart';
-import 'savings_assets_screen.dart';
+import 'total_assets_screen.dart';
 import 'tools_screen.dart';
 import 'transactions_screen.dart';
 
@@ -145,7 +145,7 @@ class DashboardScreen extends StatelessWidget {
                     ),
                     const Spacer(),
                     InkWell(
-                      onTap: () => Navigator.push(context, fastSlideRoute(ToolsScreen(store: store, initialSection: 2))),
+                      onTap: () => Navigator.push(context, fastSlideRoute(TotalAssetsScreen(store: store))),
                       borderRadius: BorderRadius.circular(14),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -156,7 +156,7 @@ class DashboardScreen extends StatelessWidget {
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: Text(
-                            'সম্পদ: ${store.formatAmount(store.netWorth, section: 'home')}',
+                            'সম্পদ: ${store.formatAmount(store.totalAssets, section: 'assets')}',
                             style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
                           ),
                         ),
@@ -432,8 +432,8 @@ class DashboardScreen extends StatelessWidget {
                 Navigator.push(context, fastSlideRoute(LedgerScreen(store: store)));
               }),
               _folderTile(context, Icons.savings_rounded, 'সঞ্চয়', const Color(0xFFF59E0B), () => onSelectTab(2)),
-              _folderTile(context, Icons.account_balance_rounded, 'জমি-সোনা', const Color(0xFFD97706), () {
-                Navigator.push(context, fastSlideRoute(SavingsAssetsScreen(store: store, initialSubTab: 2)));
+              _folderTile(context, Icons.diamond_rounded, 'মোট সম্পদ', const Color(0xFF6366F1), () {
+                Navigator.push(context, fastSlideRoute(TotalAssetsScreen(store: store)));
               }),
               _folderTile(context, Icons.currency_exchange_rounded, 'কনভার্টার', const Color(0xFF06B6D4), () {
                 Navigator.push(context, fastSlideRoute(ToolsScreen(store: store, initialSection: 0)));
